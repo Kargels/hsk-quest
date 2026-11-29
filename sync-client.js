@@ -1,0 +1,212 @@
+// Native Auth/REST transport; no SDK, administrative credentials or automatic import.
+const HSKSync=(()=>{
+ let db,config,sessionKey,deviceKey,started=false,running=false,again=false,timer,attempt=0,nextAt=0;
+ let message='Сохранено на устройстве',binding=null,user=null,working=false,plan=null,importState=null,newOnly=false;
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const error=(code,text)=>Object.assign(new Error(text),{code});
+ function settings(value){
+  if(!value)return null;
+  const u=new URL(value.url);if(u.username||u.password||u.search||u.hash||!['https:','http:'].includes(u.protocol)||u.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))throw Error('Нужен HTTPS или локальный Supabase.');
+  const key=value.publicKey;
+  if(typeof key!=='string')throw Error('Нужен публичный ключ.');
+  if(!key.startsWith('sb_publishable_')){
+   let role;try{role=JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role}catch{}
+   if(role!=='anon')throw Error('Допустим только публичный anon/publishable ключ.');
+  }
+  return {url:u.href.replace(/\/$/,''),publicKey:key};
+ }
+ const saved=()=>{try{return JSON.parse(localStorage.getItem(sessionKey))||{session:null}}catch{return {session:null}}};
+ function save(session){localStorage.setItem(sessionKey,JSON.stringify({session,epoch:crypto.randomUUID()}));user=session?.user||null}
+ const lock=fn=>navigator.locks.request('hsk-auth:'+config.url,fn);
+ async function request(path,{token,body,method='GET'}={}){
+  let response;
+  try{response=await fetch(config.url+path,{method,cache:'no-store',credentials:'omit',headers:{apikey:config.publicKey,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12000)})}catch{throw error(0,'Нет связи. Результаты сохранены на устройстве.')}
+  let value;try{value=await response.json()}catch{value={}}
+  if(!response.ok){const e=error(response.status,response.status===401?'Требуется вход':response.status===403?'Нет доступа. Очередь сохранена.':response.status===409?'Конфликт попытки. Очередь сохранена.':response.status===422?'Операция требует проверки. Очередь сохранена.':'Ошибка синхронизации. Очередь сохранена.');e.remote=value.details||null;throw e}
+  return value;
+ }
+ async function token(expected,force=false,oldToken){return lock(async()=>{
+  let s=saved().session;
+  if(!s||s.user.id!==expected)throw error(401,'Войди под владельцем локального прогресса.');
+  if(!force&&s.expires_at>Date.now()/1000+45||force&&oldToken&&s.access_token!==oldToken)return s.access_token;
+  try{
+   const next=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:s.refresh_token}});
+   if(next.user?.id!==expected)throw error(401,'Профиль сессии изменился.');
+   save(next);return next.access_token;
+  }catch(e){if([400,401,403].includes(e.code)){save(null);throw error(401,'Сессия истекла. Войди снова; очередь сохранена.')}throw e}
+ })}
+ async function api(path,options={},expected=saved().session?.user.id){
+  const first=await token(expected);
+  try{return await request(path,{...options,token:first})}catch(e){if(e.code!==401)throw e;const fresh=await token(expected,true,first);try{return await request(path,{...options,token:fresh})}catch(second){if(second.code===401)await lock(()=>{if(saved().session?.user.id===expected)save(null)});throw second}}
+ }
+ function installationId(){let id=localStorage.getItem(deviceKey);if(!id){id=crypto.randomUUID();localStorage.setItem(deviceKey,id)}return id}
+ const cloudSaved=()=>{
+  if(newOnly)return 'Нет неотправленных новых результатов.';
+  return new URL(config.url).hostname.endsWith('.supabase.co')
+   ?'Сохранено в облаке':'Сохранено в облаке (локальный Supabase)';
+ };
+ async function studentIdentity(){
+  const profile_id=saved().session?.user.id;
+  if(!profile_id)throw error(401,'Требуется вход ученика.');
+  const access=await api('/rest/v1/learner_access?role=eq.student&auth_user_id=eq.'+profile_id,{},profile_id);
+  if(access.length!==1)throw error(403,'Подключение доступно только ученику с одной назначенной связью.');
+  const device_id=await lock(()=>{
+   if(saved().session?.user.id!==profile_id)throw error(401,'Сессия изменилась.');
+   return installationId();
+  });
+  return {profile_id,learner_id:access[0].learner_id,device_id};
+ }
+ async function registerDevice(identity){
+  const receipt=await api('/rest/v1/rpc/register_student_device',{
+   method:'POST',body:{p_device_id:identity.device_id}
+  },identity.profile_id).catch(e=>{
+   if(e.code===403)throw error(403,'Не удалось подключить эту установку к ученику. Обратись к администратору; прогресс сохранён на устройстве.');
+   throw e;
+  });
+  if(receipt?.device_id!==identity.device_id||receipt.learner_id!==identity.learner_id||receipt.profile_id!==identity.profile_id){
+   throw Error('Сервер вернул другую привязку. Прогресс сохранён на устройстве.');
+  }
+ }
+ function body(){
+  if(!config)return '<p class="mini">Сохранено на устройстве. Подключение синхронизации не настроено.</p>';
+  const s=saved().session;user=s?.user||null;
+  return `<h2>Синхронизация прогресса</h2><p class="mini">${esc(new URL(config.url).hostname)} · Подключи профиль, чтобы отправлять результаты в кабинет родителя.</p><p role="status" aria-live="polite">${esc(message)}</p>${s?`<p style="overflow-wrap:anywhere">${esc(s.user.email)}</p>${binding?`<p class="mini">Профиль закреплён за исходным владельцем. ${newOnly?'Занятия, начатые до подключения, остались на устройстве. Чтобы отправить результат, начни новое занятие. ':''}${binding.profile_id!==s.user.id?'Выполни вход под владельцем; чужая очередь не отправляется.':''}</p>`:`<p class="mini">Можно отправлять только новые занятия. Уже начатые и завершённые останутся на устройстве.</p><button class="secondary" data-action="sync-bind" ${working?'disabled':''}>Начать синхронизацию новых занятий</button><button class="secondary" data-action="sync-import-preview" ${working?'disabled':''}>Перенести существующий прогресс</button>`}<button class="textbutton" data-action="sync-logout" ${working?'disabled':''}>Выйти (очередь останется)</button>`:`<label>Email ученика<input id="sync-email" type="email" autocomplete="username" style="width:100%;box-sizing:border-box"></label><label>Пароль<input id="sync-password" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box"></label><button class="secondary" data-action="sync-login" ${working?'disabled':''}>Войти</button>`}${importBody(s)}<button class="textbutton" data-action="sync-retry" ${working?'disabled':''}>${importState&&importState.status!=='completed'?'Продолжить перенос':'Повторить синхронизацию'}</button>`;
+ }
+ function importBody(s){
+  if(!s)return '';
+  if(importState&&binding?.profile_id===s.user.id)return `<p class="notice">${importState.status==='completed'?'Перенос завершён: исходный снимок подтверждён и сверен.':'Перенос не завершён. Можно продолжать занятия; исходная копия и очередь сохранены.'}</p><button class="textbutton" data-action="sync-import-export">Скачать исходный JSON переноса</button>`;
+  if(!plan||plan.identity.profile_id!==s.user.id)return '';
+  const names={legacy_daily:'Обычные тренировки',legacy_pinyin:'Пиньинь',legacy_hanzi:'Письмо',m01:'M01'};
+  return `<section aria-label="Предпросмотр переноса"><h3>Результаты для ${esc(plan.learnerName)}</h3>${plan.counts.map(c=>`<p>${names[c.source]}: ${c.total}; завершено ${c.completed}; незавершено ${c.unfinished}.</p>`).join('')}<p class="mini">Снимок зафиксирован. Новые ответы будут отправлены после него. Совпадений на сервере: ${plan.expected.filter(x=>x.match&&!x.conflict).length}; требуют разбора: ${plan.expected.filter(x=>x.conflict).length}.</p><button class="secondary" data-action="sync-import-export">Скачать резервный JSON до переноса</button><label><input id="sync-import-owner" type="checkbox"> Подтверждаю: эти результаты принадлежат ученику ${esc(plan.learnerName)} (${esc(s.user.email)})</label><button class="primary" data-action="sync-import-confirm" ${working?'disabled':''}>Подтвердить перенос</button><button class="textbutton" data-action="sync-import-cancel">Отмена</button></section>`;
+ }
+ async function importIdentity(){
+  const identity=await studentIdentity();
+  const learner=await api('/rest/v1/learners?id=eq.'+identity.learner_id,{},identity.profile_id);
+  return {identity,learnerName:learner[0]?.display_name||identity.learner_id};
+ }
+ async function verifyImport(control){
+  if(!control.import_id)return;
+  const data=await HSKStorage.metadata(db,'import:'+control.import_id);if(!data)return;
+  importState=data;
+  if(data.status==='completed')return;
+  const queue=await HSKQueue.pending(db,control.binding),ids=new Set(data.manifest.items.map(i=>i.operation_id));
+  if(queue.some(op=>ids.has(op.operation_id)))return;
+  const result=await api('/rest/v1/rpc/finish_migration_import',{method:'POST',body:{p_manifest:data.manifest}},control.binding.profile_id);
+  if(result.id!==data.id||result.status!=='completed'||result.verified!==data.manifest.items.length||result.source_hash!==data.manifest.source_hash)return;
+  // Read the persisted import receipts through RLS, rather than trusting one success code.
+  for(const item of data.manifest.items){
+   const rows=await api('/rest/v1/migration_import_items?import_id=eq.'+data.id+'&operation_id=eq.'+item.operation_id,{},control.binding.profile_id),row=rows[0];
+   if(!row?.verified_at||row.payload_hash!==item.payload_hash||row.operation_hash!==item.operation_hash||row.revision!==item.revision||row.ack?.operation_id!==item.operation_id)throw Error('Сверка переноса не завершена. Исходная копия сохранена.');
+  }
+  importState=await HSKImport.setStatus(db,data.id,{status:'completed',verified_at:new Date().toISOString(),verified:data.manifest.items.map(i=>i.operation_id)});
+ }
+ const card=()=>`<section class="card" id="sync-panel">${body()}</section>`;
+ function paint(){const node=document.querySelector('#sync-panel');if(node)node.innerHTML=body();const status=document.querySelector('#sync-status');if(status)status.textContent=config?message:'Сохранено на устройстве'}
+ async function connect(){
+  if((await HSKStorage.metadata(db,'control'))?.binding)throw Error('Профиль уже подключён.');
+  const current=await HSKStorage.read(db),expected=HSKStorage.snapshot(current);
+  const localHistory=await HSKImport.keepLocal(validateState(current));
+  const identity=await studentIdentity();
+  await registerDevice(identity);
+  await lock(async()=>{
+   if(saved().session?.user.id!==identity.profile_id)throw error(401,'Сессия изменилась.');
+   await HSKStorage.atomic(db,['state','sync_meta','outbox'],'readwrite',(tx,result,guard)=>{
+    const meta=tx.objectStore('sync_meta'),a=meta.get('control'),b=tx.objectStore('state').get('main'),q=tx.objectStore('outbox').getAll();let done=0;
+    const ready=guard(()=>{if(++done!==3)return;
+     if(a.result?.binding)throw Error('Профиль уже закреплён. Перепривязка запрещена.');
+     if(HSKStorage.snapshot(b.result)!==expected)throw Error('Прогресс изменился. Повтори подключение.');
+     if(q.result.length)throw Error('Существующая очередь не может быть перепривязана.');
+     meta.put({...a.result,...localHistory,binding:identity,server:config.url,active_profile:identity.profile_id},'control');result(identity);
+    });a.onsuccess=ready;b.onsuccess=ready;q.onsuccess=ready;
+   });
+  });
+ }
+ async function synchronize(){
+  if(!db||!config)return;
+  if(running){again=true;return}
+  clearTimeout(timer);running=true;again=false;
+  try{
+   const control=await HSKStorage.metadata(db,'control');binding=control?.binding||null;
+   newOnly=!!control?.local_only_attempts?.length;
+   const s=saved().session;user=s?.user||null;
+   importState=control?.import_id?await HSKStorage.metadata(db,'import:'+control.import_id):null;
+   await HSKQueue.setActiveProfile(db,user?.id||null);
+   if(!binding){message='Сохранено на устройстве. Профиль не подключён.';return}
+   if(control.server!==config.url){message='Ошибка синхронизации: привязка другого сервера. Очередь сохранена.';return}
+   const queue=await HSKQueue.pending(db,binding);
+   if(!s||s.user.id!==binding.profile_id){message='Требуется вход владельца. Сохранено на устройстве.';return}
+   if(!queue.length){await verifyImport(control);message=cloudSaved();attempt=0;nextAt=0;return}
+   if(Date.now()<nextAt){message='Сохранено на устройстве. Отправим при подключении.';timer=setTimeout(kick,nextAt-Date.now());return}
+   message='Синхронизация…';paint();
+   const results=await HSKQueue.flush(db,{...binding,transport:{send:async(op,identity)=>{
+    if(saved().session?.user.id!==identity.profile_id)throw error(401,'Требуется вход владельца.');
+    try{
+     const data=control.import_id?await HSKStorage.metadata(db,'import:'+control.import_id):null;
+     if(data?.manifest.items.some(i=>i.operation_id===op.operation_id))return await api('/rest/v1/rpc/accept_import_operation',{method:'POST',body:{p_manifest:data.manifest,p_operation:JSON.stringify(op)}},identity.profile_id);
+     return await api('/rest/v1/rpc/accept_sync_operation',{method:'POST',body:{p_operation:JSON.stringify(op)}},identity.profile_id);
+    }catch(e){
+     if(e.code===409)try{
+      const rows=await api(`/rest/v1/attempts?learner_id=eq.${op.learner_id}&source=eq.${op.source}&native_id=eq.${encodeURIComponent(op.attempt_id)}&select=id,revision,status`,{},identity.profile_id);
+      if(rows.length===1){const checkpoint=await api('/rest/v1/attempt_checkpoints?attempt_id=eq.'+rows[0].id,{},identity.profile_id);e.remote={...rows[0],checkpoint:checkpoint[0]||null}}
+     }catch{}throw e;
+    }
+   }}});
+   await verifyImport(control);
+   const pending=await HSKQueue.pending(db,binding);
+   const states=await Promise.all(pending.map(op=>HSKStorage.metadata(db,HSKStorage.attemptKey(op,op.payload))));
+   if(states.some(x=>x?.last_error?.code===401)){message='Требуется вход. Очередь сохранена.';return}
+   const blocked=states.some(x=>x?.blocked);
+   message=blocked?'Ошибка синхронизации: нет доступа или конфликт попытки. Остальные попытки отправляются.':pending.length?'Сохранено на устройстве. Отправим при подключении.':cloudSaved();
+   if(pending.length&&states.some(x=>!x?.blocked)){
+    attempt=results.some(x=>x.outcome==='retry')?attempt+1:0;
+    nextAt=Date.now()+Math.min(60000,1000*2**Math.min(attempt,6))*(0.5+Math.random()*0.5);timer=setTimeout(kick,nextAt-Date.now());
+   }else {attempt=0;nextAt=0}
+  }catch(e){message=e.message||'Ошибка синхронизации. Сохранено на устройстве.';nextAt=Date.now()+Math.min(60000,1000*2**Math.min(++attempt,6));timer=setTimeout(kick,nextAt-Date.now())}
+  finally{running=false;paint();if(again)kick()}
+ }
+ function kick(){if(started)void synchronize()}
+ async function action(name){
+  if(!config||working)return;working=true;
+  try{
+   if(name==='sync-login'){
+    const email=document.querySelector('#sync-email')?.value,password=document.querySelector('#sync-password')?.value;
+    const field=document.querySelector('#sync-password');if(field)field.value='';
+    await lock(async()=>{const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});save(s)});
+   }else if(name==='sync-import-preview'){
+    const target=await importIdentity();plan=await HSKImport.preview(db,{...target,server:config.url,validate:parseBackupValue,api});plan.learnerName=target.learnerName;
+    message='Предпросмотр готов. Скачай копию и подтверди принадлежность результатов.';
+   }else if(name==='sync-import-confirm'){
+    if(!plan||!document.querySelector('#sync-import-owner')?.checked)throw Error('Подтверди принадлежность результатов выбранному ученику.');
+    await registerDevice(plan.identity);
+    await lock(async()=>{if(saved().session?.user.id!==plan.identity.profile_id)throw error(401,'Войди под выбранным учеником.');await HSKImport.confirm(db,plan,parseBackupValue)});plan=null;
+   }else if(name==='sync-import-export'){
+    if(binding&&saved().session?.user.id!==binding.profile_id)throw error(401,'Для этой копии войди под исходным владельцем.');
+    const id=plan?.backup.id||importState?.id,backup=(await HSKImport.backups(db)).find(b=>b.id===id);
+    if(!backup||await HSKImport.digest(backup.text)!==backup.source_hash)throw Error('Исходная копия не прошла проверку.');
+    const url=URL.createObjectURL(new Blob([backup.text],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='hsk-before-import-'+backup.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+   }else if(name==='sync-import-cancel'){plan=null;
+   }else if(name==='sync-logout'){
+    plan=null;
+    await lock(async()=>{const s=saved().session;save(null);await HSKQueue.setActiveProfile(db,null);if(s)try{await request('/auth/v1/logout?scope=local',{method:'POST',token:s.access_token})}catch{}});
+    message='Выход выполнен. Локальный прогресс и очередь сохранены.';
+   }else if(name==='sync-bind'){await connect();plan=null;}
+   else if(name==='sync-retry'&&binding&&saved().session?.user.id===binding.profile_id){
+    const c=await HSKStorage.metadata(db,'control');if(c?.server===config.url)await HSKQueue.retryDenied(db,binding);
+   }
+   nextAt=0;kick();
+  }catch(e){message=e.message}finally{working=false;paint()}
+ }
+ const parseBackupValue=value=>parseBackup(JSON.stringify(value));
+ async function start(connection){
+  if(started)return;db=connection;
+  try{config=settings(globalThis.HSK_SYNC_CONFIG);if(!config){paint();return}
+   if(!navigator.locks)throw Error('Для безопасного входа нужен браузер с Web Locks. Локальные занятия доступны.');
+   sessionKey='hsk-auth-v1:'+config.url;deviceKey='hsk-device-v1:'+config.url;started=true;
+   window.addEventListener('online',()=>{nextAt=0;kick()});
+   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){nextAt=0;kick()}});
+   window.addEventListener('storage',e=>{if(e.key===sessionKey){nextAt=0;kick()}});
+   await synchronize();
+  }catch(e){message=e.message;config=null;const status=document.querySelector('#sync-status');if(status)status.textContent=message}
+ }
+ return Object.freeze({start,card,action,kick,installationId,settings});
+})();

@@ -1,0 +1,487 @@
+{
+  "schema": 1,
+  "version": "t04-e7b59e02d807bb47f3bc",
+  "scope": "/hsk-quest/",
+  "lessons": [
+    "L01",
+    "L02",
+    "L03",
+    "L04",
+    "L05"
+  ],
+  "bytes": 883278,
+  "resources": [
+    {
+      "url": "analytics-view.js",
+      "bytes": 8842,
+      "sha256": "b95bdc2d89dfbacde29abdcc1252c9c246eb612b10d62a1974cc90cfc6f8f4c8"
+    },
+    {
+      "url": "analytics.js",
+      "bytes": 13517,
+      "sha256": "9d61660c53e4f556ddeb10e31c90b4994916aa31540fcca6c467516f3dd0e415"
+    },
+    {
+      "url": "audio/ai.mp3",
+      "bytes": 5492,
+      "sha256": "3970f3af11efd207a65ee305b4fa2e8d5cdb276aa29a4e7f27451deded5eeff3"
+    },
+    {
+      "url": "audio/dianhua.mp3",
+      "bytes": 7316,
+      "sha256": "10cf744938efe60cc2f55cd97c00bb617c959eeffe4b6a0a9e3ca6a46df61eb1"
+    },
+    {
+      "url": "audio/jintian.mp3",
+      "bytes": 7076,
+      "sha256": "7f7b484acc2067f5f0856b6015152b1e681c16042978825aaed55e82129071fb"
+    },
+    {
+      "url": "audio/laoshi.mp3",
+      "bytes": 7172,
+      "sha256": "c4495e7a8f35735cd2a04f639c2d14795464f6e5b96b0c2f3f63c3ae494aa0de"
+    },
+    {
+      "url": "audio/mingtian.mp3",
+      "bytes": 7172,
+      "sha256": "7eeaf0a629b40cb9c1090fc1c3f69fe07faf310ce26a278ee245eaa38d5ee9ee"
+    },
+    {
+      "url": "audio/pengyou.mp3",
+      "bytes": 7052,
+      "sha256": "e72dbb05cbb5c9d3a69a235a599cc32c3295933cfd49d66ca94aa0df15493286"
+    },
+    {
+      "url": "audio/shuiguo.mp3",
+      "bytes": 7004,
+      "sha256": "411f5d607ad3365a1923337c7d9ce343c1533055d2c86d09373306b133a87c00"
+    },
+    {
+      "url": "audio/xihuan.mp3",
+      "bytes": 7076,
+      "sha256": "bc1fc3c50b11d78fd0936e156d386ac9ef748d020d4ef1a1f65b7a482ae73b86"
+    },
+    {
+      "url": "audio/xuexiao.mp3",
+      "bytes": 6788,
+      "sha256": "4622734abe102d225276de113d06dbeb0533a5a7f6755f6b6c50624480e15671"
+    },
+    {
+      "url": "audio/zhunbei.mp3",
+      "bytes": 6956,
+      "sha256": "1163cf555cbffe8091d0d1c12222d5990a5b1cbf23a52c680c89bb5119c109cd"
+    },
+    {
+      "url": "hanzi-brush-layer.js",
+      "bytes": 1615,
+      "sha256": "2928ff5b37a24060cd905a67b9f1de95f9045eb182335695db6372c60d813147",
+      "aliases": [
+        "hanzi-brush-layer.js?v=0.5.1"
+      ]
+    },
+    {
+      "url": "hanzi-brush.js",
+      "bytes": 1835,
+      "sha256": "ef7188b1cef4651aa8a15c2a61bf551f3a17e5420be282fd5d4e13880a7691c2",
+      "aliases": [
+        "hanzi-brush.js?v=0.5.1"
+      ]
+    },
+    {
+      "url": "hanzi-data/ARPHICPL.TXT",
+      "bytes": 6900,
+      "sha256": "5590533436c70f10f2f524ee61456238c290175c6662fbe1c700b5f038a6d328"
+    },
+    {
+      "url": "hanzi-data/manifest.js",
+      "bytes": 219,
+      "sha256": "65233ec0ad86c9b3b39a2ffd381a9d74b7774f749416b41ee44eb3434663ebb2"
+    },
+    {
+      "url": "hanzi-data/今.json",
+      "bytes": 1245,
+      "sha256": "09dc680091ec729b8a214c59099cb1dcbc0eabe51d5b4c4b5465ca2ff8fc9b6d"
+    },
+    {
+      "url": "hanzi-data/你.json",
+      "bytes": 2106,
+      "sha256": "21057a26cb5c1753ea710d503b759cc17948263501ffd76ef1737cb2b5d5f966"
+    },
+    {
+      "url": "hanzi-data/准.json",
+      "bytes": 2596,
+      "sha256": "c54cf428f16237c1305bf8b6c313515e085ebeb607a01328c3ae02ff408be39f"
+    },
+    {
+      "url": "hanzi-data/友.json",
+      "bytes": 1532,
+      "sha256": "71a33320fedcb2d37b92c5bcc4b7d6aa9bd94dbd022719561711b5eb2338547b"
+    },
+    {
+      "url": "hanzi-data/叫.json",
+      "bytes": 1536,
+      "sha256": "a5cc36373dc1a8ee08e4d3f1eb05ce1048c9a6d7dfc1936ce5ae17833c927278"
+    },
+    {
+      "url": "hanzi-data/喜.json",
+      "bytes": 3170,
+      "sha256": "779326b147f56c81159f2d732347e50549a994e0b0b190845dc6355a74215a43"
+    },
+    {
+      "url": "hanzi-data/备.json",
+      "bytes": 2603,
+      "sha256": "34ba506b261754f924693a07a2ea6cc8b3e7fde8fba6384f19439fe665da9484"
+    },
+    {
+      "url": "hanzi-data/天.json",
+      "bytes": 1228,
+      "sha256": "8cacde3b91b815c7c667e80e6d4838e3b7dc30ab457763e32d29c1586b0d2446"
+    },
+    {
+      "url": "hanzi-data/妈.json",
+      "bytes": 2577,
+      "sha256": "0b288b695765e1294ca2cbc2b463227b637047932ebdab2ff9cddba6c1d576b2"
+    },
+    {
+      "url": "hanzi-data/学.json",
+      "bytes": 2396,
+      "sha256": "9f2bdcab70ecf93632b6cf1ce9b5339cc8018d742eed7839037d146f8c294193"
+    },
+    {
+      "url": "hanzi-data/师.json",
+      "bytes": 2006,
+      "sha256": "80d528921fbb75b21ed1737f622adbb8e9da7b71b143a64382568f22ff812093"
+    },
+    {
+      "url": "hanzi-data/我.json",
+      "bytes": 2476,
+      "sha256": "08616462fc64b4c18c76a3f68a992305e98946f468bf42ec76ca9be1cd6c5ac8"
+    },
+    {
+      "url": "hanzi-data/明.json",
+      "bytes": 2489,
+      "sha256": "15468d4fcd2c430aa5b57e8765ce043f6965d421e24cabdf66d2c899b16c6943"
+    },
+    {
+      "url": "hanzi-data/朋.json",
+      "bytes": 2490,
+      "sha256": "f67483634bf14bcd59db35d94c7e1f560ee78be33c14754c43ad201cf98d7622"
+    },
+    {
+      "url": "hanzi-data/果.json",
+      "bytes": 2361,
+      "sha256": "9862414e1eab8e4ff3849cf29145d83bad8c74754c0faff35de284875ece9559"
+    },
+    {
+      "url": "hanzi-data/校.json",
+      "bytes": 2541,
+      "sha256": "bd810a1cf7fa8216207502a388f4593cce34b71018e8419ecff0b5364147e0bb"
+    },
+    {
+      "url": "hanzi-data/欢.json",
+      "bytes": 2001,
+      "sha256": "83016170e79bb66ee07caa185befb9df8ba2a49caa3d167a04149d0120a55e23"
+    },
+    {
+      "url": "hanzi-data/水.json",
+      "bytes": 1389,
+      "sha256": "46e262a80f2b7da72ea04788d1c19c40339e18beaba16987cc84d55fc257c9e3"
+    },
+    {
+      "url": "hanzi-data/爱.json",
+      "bytes": 3087,
+      "sha256": "26312d0cf150b55c961e890c2a205f5143a185bd2c7337c9c3622040d61489c4"
+    },
+    {
+      "url": "hanzi-data/电.json",
+      "bytes": 1969,
+      "sha256": "bbf199bee650b38f1d1b1da68a0c8f0eed59bdfce2302cd2abe0c5a115896850"
+    },
+    {
+      "url": "hanzi-data/老.json",
+      "bytes": 2140,
+      "sha256": "f3130d50e757c65792633c581be89788d963819ed0df23380b6c94d5e31bf9d1"
+    },
+    {
+      "url": "hanzi-data/话.json",
+      "bytes": 2417,
+      "sha256": "8a3f1e388abfa63dd47acb0d4fc86d5e1c6cf30a82caddb2ca51061a93ea4fcc"
+    },
+    {
+      "url": "hanzi-data/说.json",
+      "bytes": 2755,
+      "sha256": "56144a5cda3da7385c3f7e640985bb69bfa8eda5b22876d08bb05126ff116d2d"
+    },
+    {
+      "url": "hanzi-frame.html",
+      "bytes": 1029,
+      "sha256": "c8566ff40f16890203dcba74466b68aec5ed5fdc9beebdadc612501681368d0b",
+      "aliases": [
+        "hanzi-frame.html?v=0.5.1",
+        "hanzi-frame.html?v=0.5.1-m01"
+      ]
+    },
+    {
+      "url": "hanzi-frame.js",
+      "bytes": 3553,
+      "sha256": "7e2fbe782dee9ff34c42e3fb9ff07be9655d6cc77d1ddd0ff11c0f3b7e64a6e0",
+      "aliases": [
+        "hanzi-frame.js?v=0.5.1"
+      ]
+    },
+    {
+      "url": "hanzi.js",
+      "bytes": 19498,
+      "sha256": "0e58ee94b37b97a069f4cf750723d57477f1c3e0fe347571295bdca8264ffa0d",
+      "aliases": [
+        "hanzi.js?v=0.5.1"
+      ]
+    },
+    {
+      "url": "index.html",
+      "bytes": 45732,
+      "sha256": "ab46d59aa85926d82d1063b10911e2679261e7107d90bb2c2de1e4769e43a41c",
+      "aliases": [
+        "./"
+      ]
+    },
+    {
+      "url": "modules/m01/audio/L01-A.mp3",
+      "bytes": 37340,
+      "sha256": "9c75b9a232c3e15ef6dae0d5b36fd66cc49252e58117dbc3c30fe262f2811c09"
+    },
+    {
+      "url": "modules/m01/audio/L01-W01.mp3",
+      "bytes": 6644,
+      "sha256": "3cbd5327f8dbc8b8ab382fa9cc9ee6833f7325614ca4e60da8e8eb6fd96d29d2"
+    },
+    {
+      "url": "modules/m01/audio/L01-W02.mp3",
+      "bytes": 5180,
+      "sha256": "39571e885b74fd1e2158bbaa09682e5786c9ca07d6f7ba3a5ad1dcc993a31b80"
+    },
+    {
+      "url": "modules/m01/audio/L01-W03.mp3",
+      "bytes": 5660,
+      "sha256": "5bb10f4541b3f4b8ec0f3e0cfb34556b27c5c9b397e132f80d0dbd477d82c9d8"
+    },
+    {
+      "url": "modules/m01/audio/L01-W04.mp3",
+      "bytes": 5660,
+      "sha256": "6b36f8cca8457fdff0c8792a42b78b28f34ffbf128d334f3bb44520a9be87cb4"
+    },
+    {
+      "url": "modules/m01/audio/L01-W05.mp3",
+      "bytes": 7052,
+      "sha256": "873c2171d16e4626f081960c13973f287905baa8e94a7e88ca76a9cf36759c77"
+    },
+    {
+      "url": "modules/m01/audio/L02-A.mp3",
+      "bytes": 44612,
+      "sha256": "d198912085deeb75891dc7d17e7f6ebbba95d479243a814ed67a2076773b821c"
+    },
+    {
+      "url": "modules/m01/audio/L02-W01.mp3",
+      "bytes": 7652,
+      "sha256": "507d2bc6b89a0d15b952e5d2880ca596de4442b7f5ee87c1214a42eba79d1b02"
+    },
+    {
+      "url": "modules/m01/audio/L02-W02.mp3",
+      "bytes": 5564,
+      "sha256": "56856f3184ade0639d57b647af011a425b90ee0204d55dee0550287543bc1387"
+    },
+    {
+      "url": "modules/m01/audio/L02-W03.mp3",
+      "bytes": 6572,
+      "sha256": "64e6b0bcb089ea877583ea27caf8122c747e6655d925a863427b32608bbb4494"
+    },
+    {
+      "url": "modules/m01/audio/L02-W04.mp3",
+      "bytes": 5540,
+      "sha256": "63f25435ad8a0f298d7626f470ea947496bc7da6ba840cc9c047ed2f879370bf"
+    },
+    {
+      "url": "modules/m01/audio/L02-W05.mp3",
+      "bytes": 5492,
+      "sha256": "d8535749e020b74afb6a63b9c9d8767825b9403ea256e919ee69522a70025188"
+    },
+    {
+      "url": "modules/m01/audio/L02-X01.mp3",
+      "bytes": 5540,
+      "sha256": "29ab7ff6e9b6a4154c30510de045934bbd26412ded30eaf56f41dc8caed3b488"
+    },
+    {
+      "url": "modules/m01/audio/L03-A.mp3",
+      "bytes": 55652,
+      "sha256": "9cfc3c1f7f52925a9e9ef8facfaa0e3945af9328ea78074743a91a974a63639b"
+    },
+    {
+      "url": "modules/m01/audio/L03-W01.mp3",
+      "bytes": 5756,
+      "sha256": "7818e732b2dfe118946ab36b604a38280aeb5d5a487457640e6edc5eed15d183"
+    },
+    {
+      "url": "modules/m01/audio/L03-W02.mp3",
+      "bytes": 6836,
+      "sha256": "eb2de69e27491ed0a002d004646dd2209d90741f4bd5f7d740a6b24a6262996e"
+    },
+    {
+      "url": "modules/m01/audio/L03-W03.mp3",
+      "bytes": 6980,
+      "sha256": "d7fa7fa2d5b56f47deb6774f6062a328af3539de8085f419b11ec787b73417de"
+    },
+    {
+      "url": "modules/m01/audio/L03-W04.mp3",
+      "bytes": 7052,
+      "sha256": "1704ed6a210c2b8e591c3afa9237ab3c4f4d1a9a95ad0a24a276bfc5bdde438d"
+    },
+    {
+      "url": "modules/m01/audio/L03-W05.mp3",
+      "bytes": 6908,
+      "sha256": "488fda819f10beac3db7a69ea3bfb47935c421f3d74b2e22a30fb7566d6b94a1"
+    },
+    {
+      "url": "modules/m01/audio/L03-X01.mp3",
+      "bytes": 5612,
+      "sha256": "cf35aa75bc02e646e7f9236c826a6d37235e33a00faa6b3212a0ce2bef827389"
+    },
+    {
+      "url": "modules/m01/audio/L03-X02.mp3",
+      "bytes": 4868,
+      "sha256": "310aea6e1bb7e6e7366b3dc511033fc090983616469adb520b0766177606090d"
+    },
+    {
+      "url": "modules/m01/audio/L04-A.mp3",
+      "bytes": 67436,
+      "sha256": "d6b18e2ed0255bc7681810007681a72bd1c93c01d364511a6b31e607d4aa4822"
+    },
+    {
+      "url": "modules/m01/audio/L04-W01.mp3",
+      "bytes": 6764,
+      "sha256": "6551da8d88d804387e9660810244890ff2238210744b306525beac5120caaa29"
+    },
+    {
+      "url": "modules/m01/audio/L04-W02.mp3",
+      "bytes": 6044,
+      "sha256": "f2c04da662d5fee65371a5ab193f856ba391a88bf138034cf28b73b50270bedc"
+    },
+    {
+      "url": "modules/m01/audio/L04-W03.mp3",
+      "bytes": 7028,
+      "sha256": "a9a24beab178048c8087bb20d800d532cfe14f64bfbbf14bffb2602c87ba507f"
+    },
+    {
+      "url": "modules/m01/audio/L04-W04.mp3",
+      "bytes": 6860,
+      "sha256": "efe6b533656f67087aae83d3ec3826a7aa9c199933f4df43de18f06cdba678f2"
+    },
+    {
+      "url": "modules/m01/audio/L04-X01.mp3",
+      "bytes": 5996,
+      "sha256": "107502433706b851d568cae7e5486a004fcb92c273c7bc144586302be9d0da0b"
+    },
+    {
+      "url": "modules/m01/audio/L04-X02.mp3",
+      "bytes": 5540,
+      "sha256": "3a4f2f5ddef842027f7249b8a9561692fb2c95efcd9acbb58cb3ad26a459cf6c"
+    },
+    {
+      "url": "modules/m01/control/L05-A.mp3",
+      "bytes": 82628,
+      "sha256": "6201f8ea2079334be5edfd5f6f30180fabd7528e1cf94f079768e604dee590d5"
+    },
+    {
+      "url": "modules/m01/data.js",
+      "bytes": 50686,
+      "sha256": "9f1c5f85001267affafee0bf67588d3630965f8455af91544832b0d4ee3da567"
+    },
+    {
+      "url": "modules/m01/module.js",
+      "bytes": 27443,
+      "sha256": "b0f8fb3d8e89de13cf82beaa36a3cabbaabf1041dc825add9f314ea2bea3d958"
+    },
+    {
+      "url": "modules/m01/style.css",
+      "bytes": 855,
+      "sha256": "ac30a0468ace9ed3d8febaf05e8170b62fc9c8c2562774ca962ad21ac6b30fe9"
+    },
+    {
+      "url": "offline-client.js",
+      "bytes": 7745,
+      "sha256": "abe5aca51bfb483fa26e7d27afaa0c67831eeeb25f7ca434d4c05c566b60ef8d"
+    },
+    {
+      "url": "parent-model.js",
+      "bytes": 5600,
+      "sha256": "9baee56ec20685bc66ed70895553278867320b22e5ebf73f368c98646f871437"
+    },
+    {
+      "url": "parent.css",
+      "bytes": 4023,
+      "sha256": "ffd3700717b35b52968a885a845387a5b82d1565dbd003ec2f6b6600c22bd76f"
+    },
+    {
+      "url": "parent.html",
+      "bytes": 3383,
+      "sha256": "77c39bef53a686ef446d40540a03c5aaf466b1553fa15fb9d2355548b3893711"
+    },
+    {
+      "url": "parent.js",
+      "bytes": 22449,
+      "sha256": "6d083fbff18b91cc20aef10f8e86427e5007970e3a2957f13aafc5b5cb323d2c"
+    },
+    {
+      "url": "pinyin.js",
+      "bytes": 18221,
+      "sha256": "f3086dbf2d69c7e97db7c8b18b90bb0794820b09b402a0248711a7d0314bf6c9",
+      "aliases": [
+        "pinyin.js?v=0.4.0-hint-layout"
+      ]
+    },
+    {
+      "url": "storage.js",
+      "bytes": 6147,
+      "sha256": "cc4697f2da7527d4633462ed880c9987257b4a6ee64809781cd1f5fb88c6f52e"
+    },
+    {
+      "url": "sync-adapters.js",
+      "bytes": 3566,
+      "sha256": "f128b434bac245bdd787bf2c1cca14bbd92013de110fd4871566970b8292857b"
+    },
+    {
+      "url": "sync-client.js",
+      "bytes": 20842,
+      "sha256": "e32006d6c73242487ef8fa0225b6532aa4e861ea2477a2f7509739046b810839"
+    },
+    {
+      "url": "sync-config.js",
+      "bytes": 194,
+      "sha256": "73559b9b7644afa6d5dded92017ee2673ff1b9f39a0f738f456b2f088c4a5a90"
+    },
+    {
+      "url": "sync-import.js",
+      "bytes": 8471,
+      "sha256": "91383fe02f5150dcf53d0bd6ba4fbd436727a01faf9e50dd2c6ba3d61993a473"
+    },
+    {
+      "url": "sync-queue.js",
+      "bytes": 6109,
+      "sha256": "60d93e3f42cb178db2fc19b28691d868e68a594c997a1fdfd77278dc6e0dab7b"
+    },
+    {
+      "url": "vendor/hanzi-writer/LICENSE",
+      "bytes": 1079,
+      "sha256": "7735d83cdf892c8db41c27103b42c89b4b63149770c1e08ae13cbbebb81da637"
+    },
+    {
+      "url": "vendor/hanzi-writer/hanzi-writer.min.js",
+      "bytes": 36968,
+      "sha256": "17b11a1e025b780cb518d49b30faacc770dfa7fbc387aa3876e3e5c1bd31e642"
+    },
+    {
+      "url": "offline-version.js",
+      "bytes": 75,
+      "sha256": "1e76e32fe6c5de82dc320e8bcffc7935452709e74977e5b9ab09d21925506432"
+    }
+  ]
+}

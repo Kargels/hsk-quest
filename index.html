@@ -31,7 +31,15 @@
 [data-action="py-correct"] + [data-action="py-next"]{margin-top:16px}
 .hz-top .pill{flex-shrink:0}.hz-instruction{margin:20px 0 12px}.hz-word{font-size:36px;margin:0 0 24px;overflow-wrap:anywhere}.hz-progress{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:#6b7773;line-height:1.5;margin-bottom:18px}.hz-progress span:last-child{text-align:right}
 .hz-board{display:block;width:100%;aspect-ratio:1;border:1px solid #bdcec1;border-radius:14px;touch-action:none}.hz-card{padding:16px}.hz-gap{margin-top:16px}.hz-card .textbutton{display:block;text-align:left;min-height:44px}.hz-card p{overflow-wrap:anywhere}
-</style></head><body><main class="app"><header class="top"><div class="logo"><span class="mark">学</span>HSK Quest</div><span class="pill">HSK 2 · 3.0</span></header><div id="storage-message" class="notice hidden" role="alert"></div><div id="content"></div><footer>HSK Quest v0.5.1 · результаты хранятся на этом устройстве · MP3 пока пробные</footer></main><nav class="nav" id="nav"><button data-page="home"><b>⌂</b>Сегодня</button><button data-page="vocab"><b>字</b>Слова</button><button data-page="progress"><b>▥</b>Прогресс</button></nav>
+</style></head><body><main class="app"><header class="top"><div class="logo"><span class="mark">学</span>HSK Quest</div><span class="pill">HSK 2 · 3.0</span></header><div id="storage-message" class="notice hidden" role="alert"></div><p id="sync-status" class="mini" role="status" aria-live="polite" style="padding:0 20px">Сохранено на устройстве</p><div id="content"></div><footer>HSK Quest v0.5.1 · результаты хранятся на этом устройстве · MP3 пока пробные · <a href="parent.html">Для родителей</a></footer></main><nav class="nav" id="nav"><button data-page="home"><b>⌂</b>Сегодня</button><button data-page="vocab"><b>字</b>Слова</button><button data-page="progress"><b>▥</b>Прогресс</button></nav>
+<script src="sync-config.js"></script>
+<script src="sync-import.js"></script>
+<script src="sync-client.js"></script>
+<script src="offline-version.js"></script>
+<script src="offline-client.js"></script>
+<script src="sync-adapters.js"></script>
+<script src="sync-queue.js"></script>
+<script src="storage.js"></script>
 <script src="hanzi-data/manifest.js"></script>
 <script src="hanzi.js?v=0.5.1"></script>
 <script src="pinyin.js?v=0.4.0-hint-layout"></script>
@@ -52,34 +60,24 @@ const VOCAB=[
 {id:'dianhua',hanzi:'电话',pinyin:'diànhuà',ru:'телефон',d:['телефон','компьютер','автомобиль','книга']},
 {id:'zhunbei',hanzi:'准备',pinyin:'zhǔnbèi',ru:'готовиться',d:['готовиться','покупать','слышать','сидеть']}
 ];
-const DB='hsk-quest-v1';let db, page='home', state, selection=null, checked=false, busy=false, readOnly=false, savedSnapshot, rawSaved;
+HSKAdapters.configure({vocab:VOCAB,pinyin:PINYIN_WORDS,strokeCounts:HANZI_COUNTS,m01StrokeCounts:typeof M01_COUNTS==='undefined'?undefined:M01_COUNTS,m01:typeof M01_DATA==='undefined'?undefined:M01_DATA});
+let db, page='home', state, selection=null, checked=false, busy=false, readOnly=false, savedSnapshot, rawSaved;
 const $=s=>document.querySelector(s), safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// Keep the existing database, store and key. Never rewrite data during startup.
-function openDB(){return new Promise((resolve,reject)=>{
- const r=indexedDB.open(DB,1);
- r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('state'))r.result.createObjectStore('state')};
- r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();readOnly=true;storageMessage('База обновлена в другой вкладке. Обнови страницу.');};resolve(r.result)};
- r.onerror=()=>reject(r.error);
- r.onblocked=()=>storageMessage('Закрой другие вкладки HSK Quest и повтори запуск.');
+// UI adapter: persistence and transaction errors live in storage.js.
+function openDB(){return HSKStorage.open({
+ onBlocked:()=>storageMessage('Закрой другие вкладки HSK Quest и повтори запуск.'),
+ onVersionChange:()=>{readOnly=true;storageMessage('База обновлена в другой вкладке. Обнови страницу.')}
 })}
-function read(){return new Promise((resolve,reject)=>{
- const tx=db.transaction('state','readonly');const r=tx.objectStore('state').get('main');
- tx.oncomplete=()=>resolve(r.result);tx.onabort=()=>reject(tx.error||new Error('Чтение прервано'));tx.onerror=()=>{};
-})}
-function write(candidate){return new Promise((resolve,reject)=>{
- const tx=db.transaction('state','readwrite'),store=tx.objectStore('state');let conflict=false;
- // Compare inside the same transaction, so another tab cannot silently overwrite progress.
- const r=store.get('main');
- r.onsuccess=()=>{if(JSON.stringify(r.result)!==savedSnapshot){conflict=true;tx.abort();return}store.put(candidate,'main')};
- tx.oncomplete=()=>resolve();
- tx.onerror=()=>{};
- tx.onabort=()=>reject(new Error(conflict?'Прогресс изменён в другой вкладке. Обнови страницу перед продолжением.':'Не удалось сохранить прогресс. Предыдущие данные сохранены. Повтори действие.'));
-})}
+function read(){return HSKStorage.read(db)}
+function write(candidate,{restore=false,expected=savedSnapshot}={}){
+ return HSKStorage.write(db,candidate,{expected,requireUnbound:restore,beforeWrite:restore?assertEmptyLearning:undefined});
+}
 function storageMessage(message){const el=$('#storage-message');if(el){el.textContent=message;el.classList.toggle('hidden',!message)}}
 function setBusy(value){busy=value;document.querySelectorAll('button,input').forEach(el=>{if(value){el.dataset.wasDisabled=String(el.disabled);el.disabled=true}else if('wasDisabled' in el.dataset){el.disabled=el.dataset.wasDisabled==='true';delete el.dataset.wasDisabled}})}
-async function commit(candidate){
- await write(candidate);
- state=candidate;rawSaved=candidate;savedSnapshot=JSON.stringify(candidate);
+async function commit(candidate,options){
+ await write(candidate,options);
+ state=candidate;rawSaved=candidate;savedSnapshot=HSKStorage.snapshot(candidate);
+ HSKSync.kick();
 }
 const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const isCount=x=>Number.isSafeInteger(x)&&x>=0;
@@ -92,7 +90,7 @@ function validateState(saved){
  if(typeof validateM01==='function')validateM01(copy.m01,fail);
  for(const p of Object.values(copy.wordProgress))if(!isObject(p)||!isCount(p.seen)||!isCount(p.correct)||p.correct>p.seen)fail();
  function session(s,finished){
-  if(!isObject(s)||typeof s.id!=='string'||!s.id||!validDay(s.day)||!Array.isArray(s.items)||!s.items.length||new Set(s.items).size!==s.items.length||!Array.isArray(s.answers)||!isCount(s.cursor)||s.cursor>=s.items.length)fail();
+  if(!isObject(s)||(!(finished&&s.id===undefined)&&(typeof s.id!=='string'||!s.id))||!validDay(s.day)||!Array.isArray(s.items)||!s.items.length||new Set(s.items).size!==s.items.length||!Array.isArray(s.answers)||!isCount(s.cursor)||s.cursor>=s.items.length)fail();
   if(s.lessonKey!==undefined&&(typeof s.lessonKey!=='string'||!s.lessonKey))fail();
   if(s.completedDay!==undefined&&!validDay(s.completedDay))fail();
   if(s.optionSets!==undefined&&!isObject(s.optionSets))fail();
@@ -152,7 +150,7 @@ function render(){hzStop();if(typeof m01Stop==='function')m01Stop();document.que
 function todays(){return state.sessions.slice().reverse().find(x=>(x.completedDay||x.day)===day())}
 function lessonKey(s){return s.lessonKey||'daily:'+s.day}
 function uniqueLessons(){return new Set(state.sessions.map(lessonKey)).size}
-function home(){let session=state.session,done=todays();let count=uniqueLessons();return `<span class="eyebrow">${safe(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span><h1 class="title">Привет, Глеб! 👋</h1><p class="muted">Каждый день — ещё один шаг к китайскому.</p><section class="card hero"><div class="eyebrow">Твоя цель</div><div style="margin-top:10px"><strong>HSK 2</strong> · май 2027</div><p class="muted">Тренируйся понемногу, но регулярно.</p><div class="progress"><div style="width:${Math.min(100,count/40*100)}%"></div></div><div class="mini" style="color:#c4ddd0">${count} занятий завершено · первый этап 40 занятий</div></section><section class="card"><span class="eyebrow">Учебная программа · M01</span><h2>Модуль 1 · Знакомство и общение</h2><p class="muted">Четыре занятия и проверка. Прогресс по навыкам сохраняется отдельно.</p><button class="primary" data-page="m01-menu">Открыть M01 →</button></section><h2 class="section">${done?'Сегодня выполнено ✨':'Тренировка сегодня'}</h2><section class="card"><div class="row"><strong>${done?'Отличная работа!':'Слова и короткий тест'}</strong><span class="pill">${done?'Готово':'15 заданий'}</span></div><div class="task"><div class="taskIcon">字</div><div><div class="taskName">Знакомство со словами</div><small>10 слов · иероглифы и значения</small></div></div><div class="task"><div class="taskIcon">♫</div><div><div class="taskName">Слушай и узнавай</div><small>5 заданий на слух без подсказок</small></div></div><div class="task"><div class="taskIcon">✓</div><div><div class="taskName">Мини-тест</div><small>Автоматическая проверка ответов</small></div></div><p class="muted">${session?'Есть незавершённое занятие — продолжи с последнего вопроса.':done?'Результат сохранён. Можно пройти тренировку ещё раз.':'Уже доступны карточки и задания на слух. Диалоги доступны в модуле M01.'}</p><button class="primary" data-action="${session?'resume':done?'view-result':'start'}">${session?'Продолжить тренировку':done?'Посмотреть результат':'Начать тренировку'} →</button>${done&&!session?'<button class="textbutton" data-action="retry">Пройти ещё раз</button>':''}</section><section class="card"><h2 class="section" style="margin-top:0">Напиши пиньинь</h2><p class="muted">Отдельное упражнение: написание слова и тоны.</p><button class="secondary" data-page="pinyin-menu">Открыть упражнение →</button></section><section class="card"><h2 class="section" style="margin-top:0">Напиши иероглиф</h2><p class="muted">Попробуй написать по памяти, по одной черте.</p><button class="secondary" data-page="hanzi-menu">Открыть упражнение →</button></section><div class="notice">Учебный контент и MP3-озвучка пробные: роботизированный голос, произношение ещё не проверено преподавателем. Не использовать как эталон китайских тонов.</div>`}
+function home(){let session=state.session,done=todays();let count=uniqueLessons();return `<span class="eyebrow">${safe(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span><h1 class="title">Привет, Глеб! 👋</h1><p class="muted">Каждый день — ещё один шаг к китайскому.</p><section class="card hero"><div class="eyebrow">Твоя цель</div><div style="margin-top:10px"><strong>HSK 2</strong> · май 2027</div><p class="muted">Тренируйся понемногу, но регулярно.</p><div class="progress"><div style="width:${Math.min(100,count/40*100)}%"></div></div><div class="mini" style="color:#c4ddd0">${count} занятий завершено · первый этап 40 занятий</div></section><section class="card"><span class="eyebrow">Учебная программа · M01</span><h2>Модуль 1 · Знакомство и общение</h2><p class="muted">Четыре занятия и проверка. Прогресс по навыкам сохраняется отдельно.</p><button class="primary" data-page="m01-menu">Открыть M01 →</button></section>${HSKOffline.card()}${HSKSync.card()}<h2 class="section">${done?'Сегодня выполнено ✨':'Тренировка сегодня'}</h2><section class="card"><div class="row"><strong>${done?'Отличная работа!':'Слова и короткий тест'}</strong><span class="pill">${done?'Готово':'15 заданий'}</span></div><div class="task"><div class="taskIcon">字</div><div><div class="taskName">Знакомство со словами</div><small>10 слов · иероглифы и значения</small></div></div><div class="task"><div class="taskIcon">♫</div><div><div class="taskName">Слушай и узнавай</div><small>5 заданий на слух без подсказок</small></div></div><div class="task"><div class="taskIcon">✓</div><div><div class="taskName">Мини-тест</div><small>Автоматическая проверка ответов</small></div></div><p class="muted">${session?'Есть незавершённое занятие — продолжи с последнего вопроса.':done?'Результат сохранён. Можно пройти тренировку ещё раз.':'Уже доступны карточки и задания на слух. Диалоги доступны в модуле M01.'}</p><button class="primary" data-action="${session?'resume':done?'view-result':'start'}">${session?'Продолжить тренировку':done?'Посмотреть результат':'Начать тренировку'} →</button>${done&&!session?'<button class="textbutton" data-action="retry">Пройти ещё раз</button>':''}</section><section class="card"><h2 class="section" style="margin-top:0">Напиши пиньинь</h2><p class="muted">Отдельное упражнение: написание слова и тоны.</p><button class="secondary" data-page="pinyin-menu">Открыть упражнение →</button></section><section class="card"><h2 class="section" style="margin-top:0">Напиши иероглиф</h2><p class="muted">Попробуй написать по памяти, по одной черте.</p><button class="secondary" data-page="hanzi-menu">Открыть упражнение →</button></section><div class="notice">Учебный контент и MP3-озвучка пробные: роботизированный голос, произношение ещё не проверено преподавателем. Не использовать как эталон китайских тонов.</div>`}
 function quiz(){
  const s=state.session;if(!s)return home();
  const key=s.items[s.cursor],listening=key.startsWith('listen:');
@@ -174,7 +172,7 @@ function quiz(){
 }
 function result(){const s=state.sessions[state.sessions.length-1];if(!s)return `<div class="empty">Пока нет завершённых занятий</div><button class="secondary" data-page="home">На главную</button>`;return `<button class="back" data-page="home">← Сегодня</button><span class="eyebrow">Тренировка завершена</span><h1 class="title">Хорошая работа! 🎉</h1><div class="card"><div class="muted">Правильных ответов</div><div class="resultNumber">${s.correct}<span style="font-size:22px;color:#95a39a;letter-spacing:0"> / ${s.total}</span></div><div class="progress"><div style="width:${s.total?s.correct/s.total*100:0}%"></div></div><div class="muted">Ошибки помогут выбрать слова для повторения.</div></div><h2 class="section">Повторить слова</h2><div class="card">${s.answers.filter(a=>!a.correct).length?s.answers.filter(a=>!a.correct).map(a=>{let w=VOCAB.find(w=>w.id===a.wordId);return w?`<div class="history"><strong lang="zh-Hans">${w.hanzi}</strong> · ${w.pinyin}<div class="muted">${w.ru} · ${a.mode==='listening'?'На слух':'По иероглифу'}</div></div>`:''}).join(''):'<p class="muted">Сегодня все ответы правильные!</p>'}</div><button class="primary" data-page="progress">Посмотреть прогресс →</button><button class="textbutton" data-action="retry">Пройти ещё раз</button>`}
 function vocab(){return `<h1 class="title">Словарь</h1><p class="muted">10 демонстрационных слов с пробной MP3-озвучкой. Счётчики основаны на твоих ответах.</p><div id="audio-message" class="audioError hidden" role="alert"></div><div class="words">${VOCAB.map(w=>{let p=state.wordProgress[w.id]||{seen:0,correct:0};return `<div class="word"><div><strong lang="zh-Hans">${w.hanzi}</strong> <small>${w.pinyin}</small><div class="muted">${w.ru}</div><div class="speakerRow"><button class="audioBtn" data-speak="${w.id}">▶ Слушать</button><button class="audioBtn" data-speak-slow="${w.id}">Медленно</button></div></div><em>${p.seen?`${p.correct}/${p.seen} верно`:'Не проверено'}</em></div>`}).join('')}</div>`}
-function progress(){let ss=state.sessions;let answers=ss.flatMap(s=>s.answers);let correct=answers.filter(a=>a.correct).length;let attempted=Object.values(state.wordProgress).filter(v=>v.seen>0).length;return `<h1 class="title">Мой прогресс</h1><p class="muted">Всё, что ты сделал, сохраняется на этом устройстве.</p><div class="statgrid"><div class="stat"><small>Занятий</small><strong>${uniqueLessons()}</strong></div><div class="stat"><small>Проверено слов</small><strong>${attempted}</strong></div><div class="stat"><small>Ответов</small><strong>${answers.length}</strong></div><div class="stat"><small>Точность</small><strong>${answers.length?Math.round(correct/answers.length*100):0}%</strong></div></div><h2 class="section">Аудирование</h2><div class="card">${(()=>{let audio=answers.filter(a=>a.mode==='listening');return audio.length?`<strong>${audio.filter(a=>a.correct).length} из ${audio.length}</strong><p class="muted">Верно на слух · ${Math.round(audio.filter(a=>a.correct).length/audio.length*100)}%</p>`:'<p class="muted">Результаты появятся после пяти аудиозаданий.</p>'})()}</div><h2 class="section">История попыток · ${ss.length}</h2><div class="card">${ss.length?ss.slice().reverse().map(s=>`<div class="history row"><div><strong>${txtDate(s.day)}</strong><div class="mini">Тренировка слов · попытка ${ss.slice(0,ss.indexOf(s)+1).filter(x=>lessonKey(x)===lessonKey(s)).length}</div></div><strong>${s.correct}/${s.total}</strong></div>`).join(''):'<div class="empty">Здесь появятся первые результаты</div>'}</div><h2 class="section">Резервная копия</h2><p class="muted">Выгрузи прогресс перед сменой телефона или браузера.</p><button class="secondary" data-action="export">Скачать JSON с результатами</button><div class="notice">Это локальное хранение: на другом смартфоне результаты автоматически не появятся. Импорт резервной копии подключим на следующем этапе.</div><h2 class="section">Управление данными</h2><button class="secondary" data-action="reset">Сбросить прогресс</button><p class="mini">Удаляет историю и незавершённую тренировку после подтверждения. Перед сбросом скачай резервную копию.</p>`}
+function progress(){let ss=state.sessions;let answers=ss.flatMap(s=>s.answers);let correct=answers.filter(a=>a.correct).length;let attempted=Object.values(state.wordProgress).filter(v=>v.seen>0).length;return `<h1 class="title">Мой прогресс</h1><p class="muted">Всё, что ты сделал, сохраняется на этом устройстве.</p><div class="statgrid"><div class="stat"><small>Занятий</small><strong>${uniqueLessons()}</strong></div><div class="stat"><small>Проверено слов</small><strong>${attempted}</strong></div><div class="stat"><small>Ответов</small><strong>${answers.length}</strong></div><div class="stat"><small>Точность</small><strong>${answers.length?Math.round(correct/answers.length*100):0}%</strong></div></div><h2 class="section">Аудирование</h2><div class="card">${(()=>{let audio=answers.filter(a=>a.mode==='listening');return audio.length?`<strong>${audio.filter(a=>a.correct).length} из ${audio.length}</strong><p class="muted">Верно на слух · ${Math.round(audio.filter(a=>a.correct).length/audio.length*100)}%</p>`:'<p class="muted">Результаты появятся после пяти аудиозаданий.</p>'})()}</div><h2 class="section">История попыток · ${ss.length}</h2><div class="card">${ss.length?ss.slice().reverse().map(s=>`<div class="history row"><div><strong>${txtDate(s.day)}</strong><div class="mini">Тренировка слов · попытка ${ss.slice(0,ss.indexOf(s)+1).filter(x=>lessonKey(x)===lessonKey(s)).length}</div></div><strong>${s.correct}/${s.total}</strong></div>`).join(''):'<div class="empty">Здесь появятся первые результаты</div>'}</div><h2 class="section">Резервная копия</h2><p class="muted">Выгрузи прогресс перед сменой телефона или браузера.</p><button class="secondary" data-action="export">Скачать JSON с результатами</button><div class="notice">Это локальное хранение: на другом смартфоне результаты автоматически не появятся. Восстановление доступно только в пустую учебную базу. Истории не объединяются.</div>${backupControls()}${HSKOffline.card()}${HSKSync.card()}<h2 class="section">Управление данными</h2><button class="secondary" data-action="reset">Сбросить прогресс</button><p class="mini">Удаляет историю и незавершённую тренировку после подтверждения. Перед сбросом скачай резервную копию.</p>`}
 // One delegated handler for both persistent navigation and replaceable screen content.
 let eventsBound=false;
 function bind(){if(eventsBound)return;eventsBound=true;document.addEventListener('click',event=>{
@@ -189,20 +187,79 @@ function bind(){if(eventsBound)return;eventsBound=true;document.addEventListener
  if(el.dataset.page){navigate(el.dataset.page);return}
  if(el.dataset.choice!==undefined){selection=Number(el.dataset.choice);render()}
 });document.addEventListener('input',event=>{if(!busy&&!readOnly&&event.target.id==='pinyin-input'&&pinyinDraft?.stage==='input')pinyinDraft.input=event.target.value});
+ document.addEventListener('change',event=>{if(event.target.id==='backup-file')void selectBackup(event.target.files?.[0])});
  document.addEventListener('keydown',event=>{if(event.target.id==='pinyin-input'&&event.key==='Enter'&&!event.isComposing){event.preventDefault();void act('py-continue')}});}
+// Plain version-1 state JSON remains the backup format; no migration or regrading.
+let backupPreview=null;
+function assertEmptyLearning(saved){
+ const s=validateState(saved);
+ const known=(obj,keys)=>Object.keys(obj).every(k=>keys.includes(k));
+ if(s.session!==null||s.sessions.length||Object.keys(s.wordProgress).length||
+  !known(s,['version','createdAt','session','sessions','wordProgress','pinyin','hanzi','m01'])||
+  s.pinyin&&(s.pinyin.active!==null||s.pinyin.records.length||!known(s.pinyin,['version','active','records']))||
+  s.hanzi&&(s.hanzi.active!==null||s.hanzi.trainings.length||!known(s.hanzi,['version','active','trainings']))||
+  s.m01&&(s.m01.active!==null||s.m01.attempts.length||!known(s.m01,['version','active','attempts'])))
+  throw new Error('Восстановление возможно только в пустую учебную базу. Здесь уже есть прогресс или дополнительные данные. Истории не объединяются; используй пустой профиль браузера.');
+}
+function parseBackup(text){
+ let value;
+ try{value=JSON.parse(text)}catch{throw new Error('Не удалось прочитать JSON. Выбери исходный файл резервной копии. Данные не изменены.')}
+ // Reject prototype-control keys at every depth, preserving all other extension fields.
+ const pending=[value];while(pending.length){const v=pending.pop();if(v&&typeof v==='object')for(const [key,item] of Object.entries(v)){
+  if(['__proto__','prototype','constructor'].includes(key))throw new Error('Файл содержит небезопасные поля. Данные не изменены.');
+  if(typeof item==='number'&&!Number.isFinite(item))throw new Error('Недопустимое число в JSON. Данные не изменены.');
+  if(item&&typeof item==='object')pending.push(item);
+ }}
+ if(value?.m01!==undefined&&typeof validateM01!=='function')throw new Error('Модуль M01 не загружен. Повтори запуск перед восстановлением.');
+ return validateState(value);
+}
+function backupCounts(s){return [
+ ['Ежедневные тренировки',s.sessions.length,Number(!!s.session)],
+ ['Пиньинь: проверенные записи',s.pinyin?.records.length||0,Number(!!s.pinyin?.active&&s.pinyin.active.stage!=='result')],
+ ['Письмо: тренировки',s.hanzi?.trainings.length||0,s.hanzi?.trainings.filter(t=>!t.completedAt).length||0],
+ ['M01: прохождения',s.m01?.attempts.length||0,s.m01?.attempts.filter(a=>!a.endedAt).length||0]
+ ]}
+function backupControls(){return `<section class="card"><label for="backup-file">Восстановить из JSON</label><input id="backup-file" type="file" accept=".json,application/json" style="max-width:100%"><p class="mini">Сначала проверим файл и покажем содержимое. Запись — только после подтверждения.</p>${backupPreview?`<div role="status"><h3>Предпросмотр копии</h3>${backupCounts(backupPreview.candidate).map(([name,total,unfinished])=>`<p>${name}: ${total}; незавершённых: ${unfinished}.</p>`).join('')}<p class="mini">Пиньинь считает записи слов, письмо — тренировки, M01 — все прохождения, включая прерванные. Активные этапы и подсказки сохранятся.</p></div><button class="primary" data-action="backup-confirm">Подтвердить восстановление</button><button class="textbutton" data-action="backup-cancel">Отмена</button>`:''}</section>`}
+async function selectBackup(file){
+ if(!file||busy||readOnly)return;
+ backupPreview=null;setBusy(true);storageMessage('');
+ try{
+  const candidate=parseBackup(await file.text());
+  assertEmptyLearning(state);
+  backupPreview={candidate,expected:savedSnapshot};
+ }catch(error){storageMessage(error.message||'Не удалось прочитать файл. Данные не изменены.')}
+ finally{setBusy(false);render();if(backupPreview)document.querySelector('[data-action="backup-confirm"]')?.focus?.()}
+}
+async function restoreBackup(){
+ if(!backupPreview||busy||readOnly)return;
+ setBusy(true);
+ try{
+  const {candidate,expected}=backupPreview;
+  const validated=parseBackup(JSON.stringify(candidate));
+  assertEmptyLearning(state);
+  await commit(validated,{restore:true,expected});
+  backupPreview=null;pinyinDraft=null;page='progress';
+  storageMessage('Прогресс восстановлен на этом устройстве.');
+ }catch(error){storageMessage(error.message)}
+ finally{setBusy(false);render()}
+}
 function exportData(){
- const blob=new Blob([JSON.stringify(readOnly?rawSaved:state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
+ const blob=new Blob([HSKStorage.exportJSON(readOnly?rawSaved:state)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=`hsk-quest-backup-${day()}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 async function act(action){
  if(busy)return;
  if(action==='export'){exportData();return}
  if(action==='reload'){location.reload();return}
+ if(action.startsWith('sync-')){await HSKSync.action(action);return}
+ if(action==='offline-download'){await HSKOffline.download();return}
  if(readOnly||!state)return;
  if(action.startsWith('m01-')){await m01Action(action);return}
  if(typeof m01Pending!=='undefined'&&m01Pending)return;
  if(action.startsWith('hz-')){await hzAction(action);return}
  if(hzPending)return;
+ if(action==='backup-confirm'){await restoreBackup();return}
+ if(action==='backup-cancel'){backupPreview=null;render();return}
  if(action.startsWith('py-')){await pinyinAction(action);return}
  if(action==='back'){navigate('home');return}
  if(action==='view-result'){navigate('result');return}
@@ -245,9 +302,9 @@ function startupError(err){console.error('HSK Quest startup error:',err);const c
 window.addEventListener('unhandledrejection',event=>{console.error(event.reason);storageMessage('Не удалось выполнить действие. Сохранённые результаты остались в базе. Обнови страницу.');});
 async function startup(){
  bind();
- try{db=await openDB();rawSaved=await read();savedSnapshot=JSON.stringify(rawSaved);
+ try{db=await openDB();rawSaved=await read();savedSnapshot=HSKStorage.snapshot(rawSaved);
   try{state=validateState(rawSaved)}catch(error){recovery(error);return}
-  render();
+  render();void HSKOffline.start();void HSKSync.start(db);
  }catch(error){readOnly=true;startupError(error)}
 }
 startup();
