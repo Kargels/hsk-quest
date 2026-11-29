@@ -1,7 +1,7 @@
 // Native Auth/REST transport; no SDK, administrative credentials or automatic import.
 const HSKSync=(()=>{
  let db,config,sessionKey,deviceKey,started=false,running=false,again=false,timer,attempt=0,nextAt=0;
- let message='Сохранено на устройстве',binding=null,user=null,working=false,plan=null,importState=null,newOnly=false;
+ let message='Сохранено на устройстве',loginMessage='',binding=null,user=null,working=false,plan=null,importState=null,newOnly=false;
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const error=(code,text)=>Object.assign(new Error(text),{code});
  function settings(value){
@@ -22,7 +22,7 @@ const HSKSync=(()=>{
   let response;
   try{response=await fetch(config.url+path,{method,cache:'no-store',credentials:'omit',headers:{apikey:config.publicKey,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12000)})}catch{throw error(0,'Нет связи. Результаты сохранены на устройстве.')}
   let value;try{value=await response.json()}catch{value={}}
-  if(!response.ok){const e=error(response.status,response.status===401?'Требуется вход':response.status===403?'Нет доступа. Очередь сохранена.':response.status===409?'Конфликт попытки. Очередь сохранена.':response.status===422?'Операция требует проверки. Очередь сохранена.':'Ошибка синхронизации. Очередь сохранена.');e.remote=value.details||null;throw e}
+  if(!response.ok){const e=error(response.status,response.status===401?'Требуется вход':response.status===403?'Нет доступа. Очередь сохранена.':response.status===409?'Конфликт попытки. Очередь сохранена.':response.status===422?'Операция требует проверки. Очередь сохранена.':'Ошибка синхронизации. Очередь сохранена.');e.remote=value?.details||null;e.authCode=value?.error_code;throw e}
   return value;
  }
  async function token(expected,force=false,oldToken){return lock(async()=>{
@@ -49,7 +49,7 @@ const HSKSync=(()=>{
   const profile_id=saved().session?.user.id;
   if(!profile_id)throw error(401,'Требуется вход ученика.');
   const access=await api('/rest/v1/learner_access?role=eq.student&auth_user_id=eq.'+profile_id,{},profile_id);
-  if(access.length!==1)throw error(403,'Подключение доступно только ученику с одной назначенной связью.');
+  if(access.length!==1)throw error(403,'Вход выполнен, но профиль ученика не подключён к этому аккаунту. Обратись к администратору.');
   const device_id=await lock(()=>{
    if(saved().session?.user.id!==profile_id)throw error(401,'Сессия изменилась.');
    return installationId();
@@ -67,10 +67,16 @@ const HSKSync=(()=>{
    throw Error('Сервер вернул другую привязку. Прогресс сохранён на устройстве.');
   }
  }
+ const loginForm=()=>`<form id="sync-login-form" class="auth-form" method="post">
+  <div class="auth-field"><label for="sync-email">Email ученика</label><input class="auth-input" id="sync-email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+  <div class="auth-field"><label for="sync-password">Пароль</label><div class="auth-password"><input class="auth-input" id="sync-password" name="password" type="password" autocomplete="current-password" required><button type="button" class="auth-password-toggle" data-password-toggle aria-controls="sync-password" aria-label="Показать пароль">Показать</button></div></div>
+  <button class="secondary" type="submit" data-action="sync-login" ${working?'disabled':''}>Войти</button>
+  <p class="auth-message" data-auth-message role="status" aria-live="polite">${esc(loginMessage)}</p>
+ </form>`;
  function body(){
   if(!config)return '<p class="mini">Сохранено на устройстве. Подключение синхронизации не настроено.</p>';
   const s=saved().session;user=s?.user||null;
-  return `<h2>Синхронизация прогресса</h2><p class="mini">${esc(new URL(config.url).hostname)} · Подключи профиль, чтобы отправлять результаты в кабинет родителя.</p><p role="status" aria-live="polite">${esc(message)}</p>${s?`<p style="overflow-wrap:anywhere">${esc(s.user.email)}</p>${binding?`<p class="mini">Профиль закреплён за исходным владельцем. ${newOnly?'Занятия, начатые до подключения, остались на устройстве. Чтобы отправить результат, начни новое занятие. ':''}${binding.profile_id!==s.user.id?'Выполни вход под владельцем; чужая очередь не отправляется.':''}</p>`:`<p class="mini">Можно отправлять только новые занятия. Уже начатые и завершённые останутся на устройстве.</p><button class="secondary" data-action="sync-bind" ${working?'disabled':''}>Начать синхронизацию новых занятий</button><button class="secondary" data-action="sync-import-preview" ${working?'disabled':''}>Перенести существующий прогресс</button>`}<button class="textbutton" data-action="sync-logout" ${working?'disabled':''}>Выйти (очередь останется)</button>`:`<label>Email ученика<input id="sync-email" type="email" autocomplete="username" style="width:100%;box-sizing:border-box"></label><label>Пароль<input id="sync-password" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box"></label><button class="secondary" data-action="sync-login" ${working?'disabled':''}>Войти</button>`}${importBody(s)}<button class="textbutton" data-action="sync-retry" ${working?'disabled':''}>${importState&&importState.status!=='completed'?'Продолжить перенос':'Повторить синхронизацию'}</button>`;
+  return `<h2>Синхронизация прогресса</h2><p class="mini">${esc(new URL(config.url).hostname)} · Подключи профиль, чтобы отправлять результаты в кабинет родителя.</p><p data-sync-message role="status" aria-live="polite">${esc(message)}</p>${s?`<p style="overflow-wrap:anywhere">${esc(s.user.email)}</p>${binding?`<p class="mini">Профиль закреплён за исходным владельцем. ${newOnly?'Занятия, начатые до подключения, остались на устройстве. Чтобы отправить результат, начни новое занятие. ':''}${binding.profile_id!==s.user.id?'Выполни вход под владельцем; чужая очередь не отправляется.':''}</p>`:`<p class="mini">Можно отправлять только новые занятия. Уже начатые и завершённые останутся на устройстве.</p><button class="secondary" data-action="sync-bind" ${working?'disabled':''}>Начать синхронизацию новых занятий</button><button class="secondary" data-action="sync-import-preview" ${working?'disabled':''}>Перенести существующий прогресс</button>`}<button class="textbutton" data-action="sync-logout" ${working?'disabled':''}>Выйти (очередь останется)</button>`:loginForm()}${importBody(s)}<button class="textbutton" data-action="sync-retry" ${working?'disabled':''}>${importState&&importState.status!=='completed'?'Продолжить перенос':'Повторить синхронизацию'}</button>`;
  }
  function importBody(s){
   if(!s)return '';
@@ -107,7 +113,9 @@ const HSKSync=(()=>{
    const login=node.querySelector('[data-action="sync-login"]');
    if(config&&login&&!saved().session){
     // Network and other tabs can change the status while the learner is typing.
-    node.querySelector('[role="status"]').textContent=message;
+    const syncMessage=node.querySelector('[data-sync-message]');
+    if(syncMessage.textContent!==message)syncMessage.textContent=message;
+    HSKAuthForm.message(login.form,loginMessage);
     login.disabled=working;
     const retry=node.querySelector('[data-action="sync-retry"]');
     retry.disabled=working;
@@ -184,9 +192,13 @@ const HSKSync=(()=>{
   if(!config||working)return;working=true;
   try{
    if(name==='sync-login'){
-    const email=document.querySelector('#sync-email')?.value,password=document.querySelector('#sync-password')?.value;
-    const field=document.querySelector('#sync-password');if(field)field.value='';
-    await lock(async()=>{const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});save(s)});
+    const form=document.querySelector('#sync-login-form');if(!form)return;
+    const body=HSKAuthForm.values(form);
+    loginMessage='Выполняем вход…';paint();
+    try{
+     await lock(async()=>{const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body});if(!s?.access_token||!s.user?.id)throw error(500);save(s)});
+     HSKAuthForm.clearPassword(form);loginMessage='';
+    }catch(e){loginMessage=HSKAuthForm.loginError(e.code,e.authCode);return}
    }else if(name==='sync-import-preview'){
     const target=await importIdentity();plan=await HSKImport.preview(db,{...target,server:config.url,validate:parseBackupValue,api});plan.learnerName=target.learnerName;
     message='Предпросмотр готов. Скачай копию и подтверди принадлежность результатов.';
@@ -201,7 +213,7 @@ const HSKSync=(()=>{
     const url=URL.createObjectURL(new Blob([backup.text],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='hsk-before-import-'+backup.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
    }else if(name==='sync-import-cancel'){plan=null;
    }else if(name==='sync-logout'){
-    plan=null;
+    plan=null;loginMessage='';
     await lock(async()=>{const s=saved().session;save(null);await HSKQueue.setActiveProfile(db,null);if(s)try{await request('/auth/v1/logout?scope=local',{method:'POST',token:s.access_token})}catch{}});
     message='Выход выполнен. Локальный прогресс и очередь сохранены.';
    }else if(name==='sync-bind'){await connect();plan=null;}

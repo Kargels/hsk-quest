@@ -1,2 +1,2 @@
 // Generated release identity.
-const HSK_BUILD="t04-ed71d36dc56a0b163e61";
+const HSK_BUILD="t04-2ba9eb900dcaa33270b2";

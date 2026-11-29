@@ -20,11 +20,11 @@ const HSKParent=(()=>{
  function status(text){$('#parent-status').textContent=text}
  function hide(){data=null;$('#parent-data').hidden=true;$('#parent-detail').hidden=true;for(const id of ['parent-freshness','parent-overview','parent-history','parent-analytics','parent-detail','parent-page'])$('#'+id).replaceChildren();$('#learner-select').replaceChildren()}
  function paintSession(){const s=saved().session;$('#parent-login').hidden=!!s;$('#parent-controls').hidden=!s;$('#parent-account').textContent=s?.user.email||''}
- function setBusy(x){busy=x;for(const id of ['parent-refresh','learner-select','period-select','parent-next','parent-prev'])$( '#'+id).disabled=x;$('#login-form button').disabled=x;$('#parent-prev').disabled=x||!data||offset===0;$('#parent-next').disabled=x||!data||offset+10>=data.total}
+ function setBusy(x){busy=x;for(const id of ['parent-refresh','learner-select','period-select','parent-next','parent-prev'])$( '#'+id).disabled=x;$('#login-form [type="submit"]').disabled=x;$('#parent-prev').disabled=x||!data||offset===0;$('#parent-next').disabled=x||!data||offset+10>=data.total}
  async function request(path,{token,body,method='GET'}={}){
   let r;try{r=await fetch(config.url+path,{method,cache:'no-store',credentials:'omit',headers:{apikey:config.publicKey,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12000)})}catch{throw failure(0,'Нет связи с сервером.')}
   let value;try{value=await r.json()}catch{value=null}
-  if(!r.ok)throw failure(r.status,r.status===401?'Сессия истекла. Войди снова.':r.status===403?'Доступ к ученику отсутствует.':r.status===400?'Проверь email и пароль.':'Не удалось получить данные. Повтори обновление.');
+  if(!r.ok)throw Object.assign(failure(r.status,r.status===401?'Сессия истекла. Войди снова.':r.status===403?'Доступ к ученику отсутствует.':'Не удалось получить данные. Повтори обновление.'),{authCode:value?.error_code});
   if(value===null)throw failure(500,'Сервер вернул неподдерживаемый ответ.');return value;
  }
  async function accessToken(uid,e,force=false,previous){return lock(async()=>{
@@ -120,12 +120,15 @@ const HSKParent=(()=>{
    detailId=id;detailTrigger=trigger;$('#parent-detail').innerHTML=`<p class="notice">${offline?'Офлайн · ранее загруженные детали. ':'Детали загружены. '}Обновление: ${M.esc(M.date(loaded,zone))}</p>`+M.detail(result,zone);$('#parent-detail').hidden=false;$('#parent-detail').focus();status(offline?'Показаны сохранённые детали.':'Детали получены.');
   }catch(err){if(ticket!==seq)return;if([401,403].includes(err.code)){await denied(uid,err.message);if(err.code===401)await lock(()=>{if(active(uid,e))localStorage.setItem(key,JSON.stringify({session:null,epoch:crypto.randomUUID()}))});paintSession()}else status(err.message)}
  }
- async function login(event){event.preventDefault();if(busy)return;setBusy(true);status('Выполняем вход…');
-  const email=$('#parent-email').value,password=$('#parent-password').value;$('#parent-password').value='';const ticket=++seq;
+ async function login(event){event.preventDefault();if(busy)return;
+  const form=event.currentTarget,body=HSKAuthForm.values(form),ticket=++seq;
+  setBusy(true);HSKAuthForm.message(form,'Выполняем вход…');
   try{
-   await lock(async()=>{const response=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});if(ticket!==seq)return;clearCache(saved().session?.user.id);localStorage.setItem(key,JSON.stringify({session:response,epoch:crypto.randomUUID()}))});
+   await lock(async()=>{const response=await request('/auth/v1/token?grant_type=password',{method:'POST',body});if(ticket!==seq)return;if(!response.access_token||!response.user?.id)throw failure(500);clearCache(saved().session?.user.id);localStorage.setItem(key,JSON.stringify({session:response,epoch:crypto.randomUUID()}))});
+   if(ticket!==seq)return;
+   HSKAuthForm.clearPassword(form);HSKAuthForm.message(form,'');
    learner=null;offset=0;days=7;$('#period-select').value='7';await refresh();
-  }catch(err){status(err.message)}finally{setBusy(false)}
+  }catch(err){if(ticket===seq)HSKAuthForm.message(form,HSKAuthForm.loginError(err.code,err.authCode))}finally{setBusy(false)}
  }
  async function logout(){const current=saved().session;++seq;hide();links=[];learner=null;offset=0;setBusy(false);
   await lock(()=>{clearCache(account);clearCache(current?.user.id);localStorage.setItem(key,JSON.stringify({session:null,epoch:crypto.randomUUID()}))});paintSession();$('#parent-email').value='';$('#parent-password').value='';status('Выход выполнен. Кэш кабинета очищен.');
@@ -154,7 +157,7 @@ const HSKParent=(()=>{
    $('#parent-next').addEventListener('click',()=>{if(data&&offset+10<data.total){offset+=10;void refresh()}});$('#parent-prev').addEventListener('click',()=>{offset=Math.max(0,offset-10);void refresh()});
    document.addEventListener('click',event=>{const b=event.target.closest('[data-attempt],[data-evidence]');if(b)void openDetail(b.dataset.attempt||b.dataset.evidence,b);if(event.target.id==='detail-close'){const id=detailId;$('#parent-detail').hidden=true;(detailTrigger?.isConnected?detailTrigger:document.querySelector(`[data-attempt="${id}"]`))?.focus()}});
    document.addEventListener('toggle',event=>{if(event.target.matches('.writing-sample'))void HSKAnalyticsView.sample(event.target)},true);
-   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!busy)void refresh()});window.addEventListener('online',()=>void refresh());window.addEventListener('pagehide',()=>{++seq;hide()});window.addEventListener('pageshow',event=>{if(event.persisted)void refresh()});
+   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!busy)void refresh()});window.addEventListener('online',()=>{if(!busy)void refresh()});window.addEventListener('pagehide',()=>{++seq;hide()});window.addEventListener('pageshow',event=>{if(event.persisted)void refresh()});
    window.addEventListener('storage',event=>{if(event.key===key&&saved().epoch!==epoch){++seq;hide();learner=null;void refresh()}});
    await refresh();
   }catch(err){status(err.message)}

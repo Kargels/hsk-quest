@@ -26,6 +26,40 @@ async function testSite(keys){
  assert.ok(response.ok&&(await response.text()).trim()===expected,'Published configuration differs from the confirmed QA target');
  return {url:pages,close:async()=>{}};
 }
+async function checkLoginForm(page,context,formId){
+ const form=page.locator('#'+formId),email=form.locator('[name="email"]'),password=form.locator('[name="password"]');
+ await form.waitFor();
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:844});
+  assert.ok(await form.evaluate(form=>{
+   const email=form.elements.email,password=form.elements.password,submit=form.querySelector('[type="submit"]');
+   const a=email.getBoundingClientRect(),b=password.getBoundingClientRect(),c=submit.getBoundingClientRect();
+   return [email,password].every(input=>input.labels.length===1&&input.getBoundingClientRect().height>=48&&
+    parseFloat(getComputedStyle(input).fontSize)>=16&&parseFloat(getComputedStyle(input).paddingLeft)>=10)&&
+    form.method==='post'&&email.autocomplete==='username'&&password.autocomplete==='current-password'&&
+    b.top-a.bottom>=12&&c.top-b.bottom>=12&&document.documentElement.scrollWidth<=innerWidth+1;
+  }),`Login form contract at ${width} px`);
+ }
+ await email.fill('ui-check@example.invalid');await password.fill('ui-check-password');
+ await email.focus();await page.keyboard.press('Tab');assert.ok(await password.evaluate(input=>input===document.activeElement));
+ await form.getByRole('button',{name:'Показать пароль'}).click();assert.equal(await password.getAttribute('type'),'text');
+ await form.getByRole('button',{name:'Скрыть пароль'}).click();assert.equal(await password.getAttribute('type'),'password');
+ const endpoint='**/auth/v1/token?grant_type=password',status=form.locator('[data-auth-message]');
+ for(const [http,code,expected] of [
+  [400,'invalid_credentials',/Проверь email и пароль/],
+  [429,'over_request_rate_limit',/Подожди несколько минут/],
+  [0,'',/Проверь подключение к интернету/],
+ ]){
+  const mock=route=>http?route.fulfill({status:http,json:{error_code:code},headers:{'Access-Control-Allow-Origin':'*'}}):route.abort('internetdisconnected');
+  await context.route(endpoint,mock);
+  try{
+   await password.press('Enter');
+   await until(async()=>expected.test(await status.innerText()));
+   assert.doesNotMatch(await status.innerText(),/Ошибка синхронизации|Очередь/);
+   assert.ok(await form.locator('[type="submit"]').isEnabled());
+  }finally{await context.unroute(endpoint,mock)}
+ }
+}
 async function main(){
  const keys=testTarget();
  const server=await testSite(keys);let browser;
@@ -42,6 +76,10 @@ async function main(){
   let page=await context.newPage();const errors=[];context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));page.on('pageerror',e=>errors.push(e.message));
   const ready=async p=>p.waitForFunction(()=>typeof state!=='undefined'&&!!state&&!busy&&document.querySelector('[data-action="sync-login"], [data-action="sync-logout"]')).catch(async e=>{console.error('READY:',await p.locator('body').innerText(),errors);throw e});
   await page.goto(server.url);await ready(page);
+  const beforeSignIn=await page.evaluate(()=>HSKStorage.read(db));
+  await checkLoginForm(page,context,'sync-login-form');
+  assert.deepEqual(await page.evaluate(()=>HSKStorage.read(db)),beforeSignIn);
+  assert.match(await page.locator('[data-sync-message]').innerText(),/Сохранено на устройстве/);
   async function login(p,u,{duringReconnect=false}={}){
    const email=p.locator('#sync-email'),password=p.locator('#sync-password');
    await email.fill(u.email);await password.fill(u.password);
@@ -201,6 +239,7 @@ async function main(){
   const linkedParentContext=await browser.newContext();
   const linkedParentPage=await linkedParentContext.newPage();
   await linkedParentPage.goto(server.url+'parent.html');
+  await checkLoginForm(linkedParentPage,linkedParentContext,'login-form');
   await linkedParentPage.locator('#parent-email').fill(freshParent.email);
   await linkedParentPage.locator('#parent-password').fill(freshParent.password);
   await linkedParentPage.locator('#parent-password').press('Enter');
@@ -208,6 +247,7 @@ async function main(){
   assert.equal(await linkedParentPage.locator('#summary-total').innerText(),'1');
   await linkedParentContext.close();await local.close();
   console.log('PASS browser: old history and active attempts stay local after binding; one new completed lesson syncs and appears for a separately logged-in parent');
+  console.log('PASS browser: accessible student and parent forms at 320/390 px, password visibility, Enter, separate credentials/rate-limit/offline errors');
   assert.deepEqual(errors,[]);await context.close();console.log('PASS browser: API not cached; 320/390 px no overflow; no page errors');
  }finally{await browser?.close();await server.close()}
 }
