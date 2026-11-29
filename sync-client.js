@@ -16,7 +16,7 @@ const HSKSync=(()=>{
   return {url:u.href.replace(/\/$/,''),publicKey:key};
  }
  const saved=()=>{try{return JSON.parse(localStorage.getItem(sessionKey))||{session:null}}catch{return {session:null}}};
- function save(session){localStorage.setItem(sessionKey,JSON.stringify({session,epoch:crypto.randomUUID()}));user=session?.user||null}
+ function save(session,audience=session?saved().audience:null){localStorage.setItem(sessionKey,JSON.stringify({session,audience,epoch:crypto.randomUUID()}));user=session?.user||null}
  const lock=fn=>navigator.locks.request('hsk-auth:'+config.url,fn);
  async function request(path,{token,body,method='GET'}={}){
   let response;
@@ -38,6 +38,36 @@ const HSKSync=(()=>{
  async function api(path,options={},expected=saved().session?.user.id){
   const first=await token(expected);
   try{return await request(path,{...options,token:first})}catch(e){if(e.code!==401)throw e;const fresh=await token(expected,true,first);try{return await request(path,{...options,token:fresh})}catch(second){if(second.code===401)await lock(()=>{if(saved().session?.user.id===expected)save(null)});throw second}}
+ }
+ const accessPath='/rest/v1/learner_access?select=role';
+ function audienceFor(access){
+  if(!Array.isArray(access))throw Error('Не удалось проверить роль аккаунта.');
+  if(access.some(row=>row.role==='student'))return 'student';
+  return access.some(row=>row.role==='parent')?'parent':'unlinked';
+ }
+ async function openParent(session){
+  const key='hsk-parent-auth-v1:'+config.url;
+  await navigator.locks.request('hsk-parent-auth:'+config.url,()=>{
+   let previous;try{previous=JSON.parse(localStorage.getItem(key))?.session?.user?.id}catch{}
+   if(previous&&previous!==session.user.id){
+    const prefix='hsk-parent-cache-v1:'+config.url+':'+previous+':';
+    for(const item of Object.keys(localStorage))if(item.startsWith(prefix))localStorage.removeItem(item);
+   }
+   localStorage.setItem(key,JSON.stringify({session,epoch:crypto.randomUUID()}));
+  });
+  save(null);
+  location.replace(new URL('parent.html',location.href).href);
+ }
+ async function routeSavedAccount(){
+  const {session,audience}=saved();
+  if(!session||audience)return;
+  const role=audienceFor(await api(accessPath,{},session.user.id));
+  await lock(async()=>{
+   const current=saved();
+   if(current.session?.user.id!==session.user.id||current.audience)return;
+   if(role==='parent')await openParent(current.session);
+   else save(current.session,role);
+  });
  }
  function installationId(){let id=localStorage.getItem(deviceKey);if(!id){id=crypto.randomUUID();localStorage.setItem(deviceKey,id)}return id}
  const emptyQueueMessage=async identity=>await HSKStorage.metadata(db,HSKStorage.receiptKey(identity))
@@ -65,17 +95,21 @@ const HSKSync=(()=>{
   }
  }
  const loginForm=()=>`<form id="sync-login-form" class="auth-form" method="post">
-  <div class="auth-field"><label for="sync-email">Email ученика</label><input class="auth-input" id="sync-email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+  <div class="auth-field"><label for="sync-email">Email</label><input class="auth-input" id="sync-email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
   <div class="auth-field"><label for="sync-password">Пароль</label><div class="auth-password"><input class="auth-input" id="sync-password" name="password" type="password" autocomplete="current-password" required><button type="button" class="auth-password-toggle" data-password-toggle aria-controls="sync-password" aria-label="Показать пароль">Показать</button></div></div>
   <button class="secondary" type="submit" data-action="sync-login" ${working?'disabled':''}>Войти</button>
   <p class="auth-message" data-auth-message role="status" aria-live="polite">${esc(loginMessage)}</p>
  </form>`;
  function body(){
   if(!config)return '<h2>Сохранение результатов</h2><p class="mini">Занятия сохраняются на устройстве. Облачное подключение сейчас недоступно.</p>';
-  const s=saved().session;user=s?.user||null;
+  const {session:s,audience}=saved();user=s?.user||null;
+  if(s&&audience!=='student'&&!binding)return `<h2>Аккаунт</h2><p class="account-email">${esc(s.user.email)}</p>
+   <p class="account-status" data-sync-message role="status">${audience==='unlinked'?'У этого аккаунта пока нет назначенной роли.':esc(message)}</p>
+   ${!audience?'<button class="secondary" data-action="sync-check-role">Проверить доступ к аккаунту</button>':''}
+   <button class="textbutton" data-action="sync-logout">Выйти из аккаунта</button>`;
   const owner=s&&binding?.profile_id===s.user.id;
   const retry=!!importState&&importState.status!=='completed'||!['Результаты получены сервером.','Нет результатов для отправки.','Сохранено на устройстве. Профиль не подключён.','Синхронизация…'].includes(message);
-  return `<h2>${s?'Аккаунт ученика':'Вход ученика'}</h2>${s?`<p class="account-email">${esc(s.user.email)}</p>`:'<p class="muted">Войди, чтобы родитель видел новые занятия.</p>'}
+  return `<h2>${s?'Аккаунт ученика':'Вход в аккаунт'}</h2>${s?`<p class="account-email">${esc(s.user.email)}</p>`:'<p class="muted">Войди со своим email и паролем.</p>'}
    <p class="account-status" data-sync-message role="status" aria-live="polite">${esc(message)}</p>
    ${s?binding?`<p class="mini">${owner?'Новые результаты отправляются автоматически.':'На этом устройстве подключён другой аккаунт. Войди под владельцем сохранённых занятий.'}</p>${owner&&newOnly?'<details data-account-details><summary>Занятия до подключения</summary><p class="mini">Ранее начатые занятия остались на устройстве. Отправку отдельной тренировки можно проверить на экране её результата.</p></details>':''}`:`<p class="mini">Один раз подключи это устройство. После этого новые занятия будут сохраняться в облаке автоматически. Прежние занятия останутся на устройстве.</p><div class="account-actions"><button class="primary" data-action="sync-bind" ${working?'disabled':''}>Подключить это устройство</button></div><details data-account-details><summary>Перенести прежние результаты</summary><p class="mini">Используй, если хочешь отправить родителю уже сохранённые занятия.</p><button class="secondary" data-action="sync-import-preview" ${working?'disabled':''}>Посмотреть результаты для переноса</button></details>`:loginForm()}
    ${importBody(s)}${s&&retry?`<button class="textbutton" data-action="sync-retry" ${working?'disabled':''}>${importState&&importState.status!=='completed'?'Продолжить перенос':'Попробовать отправить снова'}</button>`:''}${s?`<button class="textbutton" data-action="sync-logout" ${working?'disabled':''}>Выйти из аккаунта</button><p class="mini">После выхода локальные результаты сохранятся. Отправка возобновится после входа.</p>`:''}`;
@@ -263,9 +297,18 @@ const HSKSync=(()=>{
     const body=HSKAuthForm.values(form);
     loginMessage='Выполняем вход…';paint();
     try{
-     await lock(async()=>{const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body});if(!s?.access_token||!s.user?.id)throw error(500);save(s)});
+     await lock(async()=>{
+      if(saved().session)throw error(409);
+      const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body});
+      if(!s?.access_token||!s.user?.id)throw error(500);
+      const audience=audienceFor(await request(accessPath,{token:s.access_token}));
+      if(audience==='parent')await openParent(s);
+      else save(s,audience);
+     });
      HSKAuthForm.clearPassword(form);loginMessage='';
     }catch(e){loginMessage=HSKAuthForm.loginError(e.code,e.authCode);return}
+   }else if(name==='sync-check-role'){
+    await routeSavedAccount();
    }else if(name==='sync-import-preview'){
     const target=await importIdentity();plan=await HSKImport.preview(db,{...target,server:config.url,validate:parseBackupValue,api});plan.learnerName=target.learnerName;
     message='Предпросмотр готов. Скачай копию и подтверди принадлежность результатов.';
@@ -309,6 +352,7 @@ const HSKSync=(()=>{
    window.addEventListener('online',()=>{nextAt=0;kick()});
    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){nextAt=0;kick()}});
    window.addEventListener('storage',e=>{if(e.key===sessionKey){nextAt=0;kick()}});
+   void routeSavedAccount().then(()=>kick(),()=>{});
    await synchronize();
   }catch(e){message=e.message;config=null;paint()}
  }

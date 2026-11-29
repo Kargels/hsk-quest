@@ -19,7 +19,7 @@ async function main(){
  const queue=()=>page.evaluate(()=>HSKStorage.atomic(db,['outbox'],'readonly',(tx,out)=>{const r=tx.objectStore('outbox').getAll();r.onsuccess=()=>out(r.result)}));
  const meta=()=>page.evaluate(async()=>{const c=await HSKStorage.metadata(db,'control');return {control:c,import:c?.import_id?await HSKStorage.metadata(db,'import:'+c.import_id):null}});
  const snapshot=()=>page.evaluate(()=>JSON.stringify(state));
- async function login(u){await openAccount(page);await page.locator('#sync-email').fill(u.email);await page.locator('#sync-password').fill(u.password);await page.locator('[data-action="sync-login"]').click();await page.locator('[data-action="sync-logout"]').waitFor()}
+ async function login(u){await openAccount(page);await page.locator('#sync-email').fill(u.email);await page.locator('#sync-password').fill(u.password);await page.locator('[data-action="sync-login"]').click();if(u===parent){await page.waitForURL(server.url+'parent.html');await page.locator('#parent-refresh').waitFor()}else await page.locator('[data-action="sync-logout"]').waitFor()}
  async function logout(){await openAccount(page);await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor()}
  const readBackups=()=>page.evaluate(()=>HSKImport.backups(db));
  let stopNetwork=false,loseAck=false,lostId=null;
@@ -45,8 +45,8 @@ async function main(){
   const input=await openBackup(page);await input.setInputFiles({name:'synthetic-history.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
   await page.locator('[data-action="backup-confirm"]').click();await until(()=>page.evaluate(()=>!!state.m01?.attempts.length),'T01 restore in account');
   const before=await snapshot();await login(parent);
-  await openImport(page);await until(()=>page.locator('#sync-panel').innerText().then(x=>x.includes('профиль ученика не подключён')),'parent refusal');
-  assert.equal((await readBackups()).length,0);assert.equal((await queue()).length,0);await logout();
+  await navigate();
+  assert.equal((await readBackups()).length,0);assert.equal((await queue()).length,0);
   await login(owner);assert.equal((await meta()).control?.binding,undefined);
   const device=await page.evaluate(()=>HSKSync.installationId());
   await openImport(page);await page.locator('#sync-import-owner').waitFor();
@@ -148,16 +148,17 @@ async function main(){
    const import3=(await meta()).import;assert.equal((await admin('/rest/v1/migration_imports?id=eq.'+import3.id))[0].status,'pending');
    // Neither parent nor unrelated JWT can accept or finish this student's import.
    for(const u of [owner,parent,other]){
-    if(u!==owner){await logout();await login(u)}
-    const rights=await p3.evaluate(async({manifest,learner})=>{const k=Object.keys(localStorage).find(k=>k.startsWith('hsk-auth-v1:')),s=JSON.parse(localStorage.getItem(k)).session;
+    if(u!==owner){if(u===parent)await logout();else await navigate();await login(u)}
+    const authKey=(u===parent?'hsk-parent-auth-v1:':'hsk-auth-v1:')+keys.API_URL;
+    const rights=await p3.evaluate(async({manifest,learner,authKey})=>{const s=JSON.parse(localStorage.getItem(authKey)).session;
      const path=HSK_SYNC_CONFIG.url+'/rest/v1/migration_import_items',headers={apikey:HSK_SYNC_CONFIG.publicKey,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'};
      const read=await fetch(path+'?learner_id=eq.'+learner,{headers}),rows=await read.json(),codes=[];
      for(const method of ['POST','PATCH','DELETE']){const r=await fetch(path+(method==='POST'?'':'?learner_id=eq.'+learner),{method,headers,body:method==='DELETE'?undefined:JSON.stringify(rows[0]||{import_id:manifest.id})});codes.push(r.status)}
      const anon=await fetch(path,{headers:{apikey:HSK_SYNC_CONFIG.publicKey}});return {read:read.status,count:rows.length,codes,anon:anon.status};
-    },{manifest:import3.manifest,learner:lid});assert.equal(rights.read,200);assert.equal(rights.count>0,u!==other);assert.ok(rights.codes.every(x=>x>=400&&x<500));assert.ok([401,403].includes(rights.anon));
+    },{manifest:import3.manifest,learner:lid,authKey});assert.equal(rights.read,200);assert.equal(rights.count>0,u!==other);assert.ok(rights.codes.every(x=>x>=400&&x<500));assert.ok([401,403].includes(rights.anon));
     if(u===owner)continue;
-    const statusCodes=await p3.evaluate(async manifest=>{const k=Object.keys(localStorage).find(k=>k.startsWith('hsk-auth-v1:')),s=JSON.parse(localStorage.getItem(k)).session;
-     const codes=[];for(const name of ['begin_migration_import','finish_migration_import','accept_import_operation']){const r=await fetch(HSK_SYNC_CONFIG.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:HSK_SYNC_CONFIG.publicKey,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_manifest:manifest,...(name==='accept_import_operation'?{p_operation:'{}'}:{})})});codes.push(r.status)}return codes},import3.manifest);assert.deepEqual(statusCodes,[403,403,403]);
+    const statusCodes=await p3.evaluate(async({manifest,authKey})=>{const s=JSON.parse(localStorage.getItem(authKey)).session;
+     const codes=[];for(const name of ['begin_migration_import','finish_migration_import','accept_import_operation']){const r=await fetch(HSK_SYNC_CONFIG.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:HSK_SYNC_CONFIG.publicKey,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_manifest:manifest,...(name==='accept_import_operation'?{p_operation:'{}'}:{})})});codes.push(r.status)}return codes},{manifest:import3.manifest,authKey});assert.deepEqual(statusCodes,[403,403,403]);
    }
    await cc.close();page=oldPage;
   }finally{await collisionBrowser.close()}

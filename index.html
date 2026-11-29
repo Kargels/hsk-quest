@@ -170,6 +170,7 @@ function home(){
  ${last?`<section class="card"><div class="row"><h2>Последний результат</h2><strong>${last.correct}/${last.total}</strong></div><p class="muted">Тренировка слов · ${txtDate(last.completedDay||last.day)}</p><button class="textbutton" data-action="view-result">Посмотреть результат и ошибки</button><button class="textbutton" data-page="progress">Вся история</button></section>`:''}`;
 }
 function account(){return `<button class="back" data-page="home">← Сегодня</button><h1 class="title">Личный кабинет</h1><p class="muted">Твой аккаунт и настройки занятий.</p>
+ <a class="account-parent-link" href="parent.html">Родительский кабинет →</a>
  ${HSKSync.card()}${HSKOffline.card()}
  <section class="card"><details ${backupPreview?'open':''}><summary>Резервные копии и прежние результаты</summary><p class="muted">Скачай копию перед сменой устройства или браузера.</p><button class="secondary" data-action="export">Скачать JSON с результатами</button>${backupControls()}<p class="mini">Восстановление доступно только в пустую учебную базу. Существующие истории не объединяются.</p></details></section>
  <section class="card"><details><summary>Об учебных материалах</summary><p class="muted">Учебный контент и MP3-озвучка пробные. Произношение ещё требует проверки преподавателем. Не используй записи как эталон китайских тонов.</p></details></section>

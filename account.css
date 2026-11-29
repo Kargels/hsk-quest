@@ -1,6 +1,7 @@
 /* Account navigation and study-first home; same palette and cards as HSK Quest. */
 .profile-link{display:flex;align-items:center;gap:7px;min-height:48px;padding:8px 12px;border:1px solid #d9ded8;border-radius:14px;background:white;color:#263b34;font-size:14px;font-weight:750}
 .profile-link svg{width:21px;height:21px;flex:none}
+.account-parent-link{display:flex;align-items:center;min-height:48px;padding:10px 14px;border:1px solid #d9ded8;border-radius:14px;background:#fff;color:#1b4d3f;font-weight:750;text-decoration:none}
 .hero h2{font-size:23px;line-height:1.3;margin:12px 0}
 .hero .hero-caption{color:#d0ded8;font-size:14px}
 .exercise-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -19,5 +20,5 @@
 #sync-panel details{margin-top:18px}#sync-panel input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
 #sync-panel .import-owner{display:block;margin:16px 0;line-height:1.5}
 .danger{color:#a23b35}
-.profile-link:focus-visible,.exercise-tile:focus-visible,summary:focus-visible{outline:3px solid #298468;outline-offset:3px}
+.profile-link:focus-visible,.account-parent-link:focus-visible,.exercise-tile:focus-visible,summary:focus-visible{outline:3px solid #298468;outline-offset:3px}
 @media(max-width:350px){.exercise-grid{gap:9px}.exercise-tile{padding:13px}.profile-link{padding:8px}.card .row{flex-wrap:wrap}}
