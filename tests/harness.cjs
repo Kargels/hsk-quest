@@ -40,7 +40,7 @@ function harness(initial,options={}){
  class Audio{constructor(url){this.url=url;this.currentTime=0;this.preservesPitch=true;audio.push(this)}play(){return new Promise((res,rej)=>{this.resolve=res;this.reject=rej})}pause(){this.paused=true}}
  const db=database(initial),context=vm.createContext({document,Audio,structuredClone,Date,Math,Blob,URL,setTimeout,TextEncoder,crypto:require('node:crypto').webcrypto,console:{error(){}},window:{addEventListener(){},confirm:()=>false,crypto:{randomUUID:require('node:crypto').randomUUID}},location:{reload(){}},testDB:db,testSaved:clone(initial)});
  const run=code=>vm.runInContext(code,context);
- run(source);if(options.m01)run(fs.readFileSync(path.join(__dirname,'../modules/m01/data.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'../modules/m01/module.js'),'utf8'));run("HSKAdapters.configure({vocab:VOCAB,pinyin:PINYIN_WORDS,strokeCounts:HANZI_COUNTS,m01StrokeCounts:typeof M01_COUNTS==='undefined'?undefined:M01_COUNTS,m01:typeof M01_DATA==='undefined'?undefined:M01_DATA})");run('db=testDB;rawSaved=testSaved;savedSnapshot=JSON.stringify(rawSaved);state=validateState(rawSaved)');
+ run(source);run(fs.readFileSync(path.join(__dirname,'../modules/m01/data.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'../modules/m01/module.js'),'utf8'));run("HSKAdapters.configure({vocab:VOCAB,pinyin:PINYIN_WORDS,strokeCounts:HANZI_COUNTS,m01StrokeCounts:typeof M01_COUNTS==='undefined'?undefined:M01_COUNTS,m01:typeof M01_DATA==='undefined'?undefined:M01_DATA})");run('db=testDB;rawSaved=testSaved;savedSnapshot=JSON.stringify(rawSaved);state=validateState(rawSaved)');
  return {run,db,audio,listeners,elements,context,snapshot:()=>run('JSON.stringify(state)')};
 }
 async function complete(h){

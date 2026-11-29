@@ -3,7 +3,7 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),
 const {serialize,versionSource}=require('../scripts/build-offline-manifest.cjs');
 const root=path.resolve(__dirname,'..'),hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 async function start(){
- const state={release:'A',fail:null,offline:false,requests:[]};
+ const state={release:'A',fail:null,alterFrame:false,offline:false,requests:[]};
  const base=JSON.parse(fs.readFileSync(path.join(root,'offline-manifest.json')));
  const b=structuredClone(base);b.version='t04-'+hash(base.version+'test-B').slice(0,20);
  const updatedIndex=Buffer.from(fs.readFileSync(path.join(root,'index.html'),'utf8')+'\n<!-- TEST RELEASE B -->\n');
@@ -24,6 +24,7 @@ async function start(){
     if(name==='index.html')bytes=updatedIndex;
     if(name==='sw.js')bytes=Buffer.concat([bytes,Buffer.from('\n// Test release B\n')]);
    }
+   if(state.alterFrame&&name==='hanzi-frame.html')bytes=Buffer.concat([bytes,Buffer.from('\n<!-- altered in transit -->')]);
    const type={'.js':'text/javascript','.json':'application/json','.html':'text/html','.css':'text/css','.mp3':'audio/mpeg'}[path.extname(name)]||'text/plain';
    res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','Content-Length':bytes.length});res.end(bytes);
   }catch{res.writeHead(404);res.end('not found')}

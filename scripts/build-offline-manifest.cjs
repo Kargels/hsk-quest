@@ -1,7 +1,7 @@
 // Run after every change to packaged code/content: node scripts/build-offline-manifest.cjs
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const root=path.resolve(__dirname,'..'),hash=b=>crypto.createHash('sha256').update(b).digest('hex');
-const staticFiles=['analytics.js','analytics-view.js','auth-form.css','auth-form.js','parent.html','parent.css','parent-model.js','parent.js','sync-import.js','sync-config.js','sync-client.js','index.html','offline-client.js','storage.js','sync-adapters.js','sync-queue.js','hanzi.js','pinyin.js','hanzi-frame.html','hanzi-frame.js','hanzi-brush.js','hanzi-brush-layer.js','hanzi-data/manifest.js','hanzi-data/ARPHICPL.TXT','vendor/hanzi-writer/hanzi-writer.min.js','vendor/hanzi-writer/LICENSE','modules/m01/data.js','modules/m01/module.js','modules/m01/style.css'];
+const staticFiles=['account.css','analytics.js','analytics-view.js','auth-form.css','auth-form.js','parent.html','parent.css','parent-model.js','parent.js','sync-import.js','sync-config.js','sync-client.js','index.html','offline-client.js','storage.js','sync-adapters.js','sync-queue.js','hanzi.js','pinyin.js','hanzi-frame.html','hanzi-frame.js','hanzi-brush.js','hanzi-brush-layer.js','hanzi-data/manifest.js','hanzi-data/ARPHICPL.TXT','vendor/hanzi-writer/hanzi-writer.min.js','vendor/hanzi-writer/LICENSE','modules/m01/data.js','modules/m01/module.js','modules/m01/style.css'];
 const aliases={
  'index.html':['./'], 'hanzi.js':['hanzi.js?v=0.5.1'], 'pinyin.js':['pinyin.js?v=0.4.0-hint-layout'],
  'hanzi-frame.html':['hanzi-frame.html?v=0.5.1','hanzi-frame.html?v=0.5.1-m01'],

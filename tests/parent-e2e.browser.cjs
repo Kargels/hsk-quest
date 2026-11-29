@@ -1,10 +1,12 @@
-// Real local Auth/RLS reader, two isolated browser contexts. No personal records.
-const assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),{randomUUID,randomBytes,createHash}=require('node:crypto');
+// Real local or explicitly selected Auth/RLS reader, two isolated browser contexts. No personal records.
+const assert=require('node:assert/strict'),{randomUUID,randomBytes,createHash}=require('node:crypto');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{start}=require('./sync-server.cjs'),{fixture}=require('./import-fixture.cjs');
+const {openAccount,openImport,openBackup}=require('./account-navigation.cjs');
+const {testTarget,browserEnvironment,apiHeaders}=require('./supabase-target.cjs');
 async function until(fn,label='condition'){for(let i=0;i<240;i++){if(await fn())return;await new Promise(r=>setTimeout(r,250))}throw Error('Timeout '+label)}
 async function main(){
- const stat=spawnSync('supabase',['status','-o','json'],{encoding:'utf8'});assert.equal(stat.status,0);const keys=JSON.parse(stat.stdout);assert.match(keys.API_URL,/^http:\/\/(127\.0\.0\.1|localhost):54321$/);
- async function call(path,method='GET',body,token=keys.SERVICE_ROLE_KEY){const r=await fetch(keys.API_URL+path,{method,headers:{apikey:token===keys.SERVICE_ROLE_KEY?keys.SERVICE_ROLE_KEY:keys.ANON_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:body===undefined?undefined:JSON.stringify(body)});let data;try{data=await r.json()}catch{}return {status:r.status,data}}
+ const keys=testTarget();
+ async function call(path,method='GET',body,token=keys.SERVICE_ROLE_KEY){const r=await fetch(keys.API_URL+path,{method,headers:apiHeaders(keys,token),body:body===undefined?undefined:JSON.stringify(body)});let data;try{data=await r.json()}catch{}return {status:r.status,data}}
  const ok=r=>{assert.ok(r.status>=200&&r.status<300,`HTTP ${r.status}: ${r.data?.code||''} ${r.data?.message||''}`);return r.data};
  const admin=async(p,m,b)=>ok(await call('/rest/v1/'+p,m,b));
  async function user(){const email=`t08-${randomUUID()}@example.invalid`,password=randomBytes(32).toString('base64url'),u=ok(await call('/auth/v1/admin/users','POST',{email,password,email_confirm:true}));return {id:u.id,email,password}}
@@ -13,7 +15,7 @@ async function main(){
  await admin('learner_access','POST',[{learner_id:lid,auth_user_id:student.id,role:'student'},{learner_id:lid,auth_user_id:parent.id,role:'parent'},{learner_id:foreign,auth_user_id:parent2.id,role:'parent'}]);
  const server=await start({url:keys.API_URL,publicKey:keys.PUBLISHABLE_KEY||keys.ANON_KEY});let browser;
  try{
-  browser=await chromium.launch({headless:true,channel:'chrome',timeout:30000});
+  browser=await chromium.launch({headless:true,channel:'chrome',timeout:30000,env:browserEnvironment()});
   const sc=await browser.newContext({viewport:{width:390,height:844}}),pc=await browser.newContext({viewport:{width:390,height:844}});
   const s=await sc.newPage(),p=await pc.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));s.on('pageerror',e=>errors.push(e.message));
   const ready=()=>s.waitForFunction(()=>typeof state!=='undefined'&&!!state&&!busy);
@@ -27,18 +29,18 @@ async function main(){
   assert.equal(Date.parse(initial.period_from),lower7);assert.equal(Date.parse(initial.period_until),upper);
   await s.goto(server.url);await ready();
   const original=await fixture();
-  await s.evaluate(()=>navigate('progress'));
-  await s.locator('#backup-file').setInputFiles({
+  const input=await openBackup(s);
+  await input.setInputFiles({
    name:'synthetic-history.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))
   });
   await s.locator('[data-action="backup-confirm"]').click();
   await until(()=>s.evaluate(async()=>!!(await HSKStorage.read(db))?.m01?.attempts?.length),'T01 restore');
-  await s.evaluate(()=>navigate('home'));
+  await openAccount(s);
   await s.locator('#sync-email').fill(student.email);await s.locator('#sync-password').fill(student.password);await s.locator('[data-action="sync-login"]').click();await s.locator('[data-action="sync-logout"]').waitFor();
   const device=await s.evaluate(()=>HSKSync.installationId());
   const devices=()=>admin('devices?learner_id=eq.'+lid);
   assert.deepEqual(await devices(),[], 'Signing in never enrolls a device');
-  await s.locator('[data-action="sync-import-preview"]').click();await s.locator('#sync-import-owner').waitFor();
+  await openImport(s);await s.locator('#sync-import-owner').waitFor();
   assert.deepEqual(await devices(),[], 'Preview never enrolls a device');
   await s.locator('#sync-import-owner').check();await s.locator('[data-action="sync-import-confirm"]').click();
   const queue=()=>s.evaluate(()=>HSKStorage.atomic(db,['outbox'],'readonly',(tx,out)=>{const r=tx.objectStore('outbox').getAll();r.onsuccess=()=>out(r.result)}));

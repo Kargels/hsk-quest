@@ -1,10 +1,12 @@
-// Real local Supabase + isolated persistent Chrome profile; synthetic histories only.
-const assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),{randomUUID,randomBytes,createHash}=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+// Real local or explicitly selected Supabase + isolated persistent Chrome profile; synthetic histories only.
+const assert=require('node:assert/strict'),{randomUUID,randomBytes,createHash}=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{start}=require('./sync-server.cjs'),{fixture}=require('./import-fixture.cjs');
+const {openAccount,openImport,openBackup}=require('./account-navigation.cjs');
+const {testTarget,browserEnvironment,apiHeaders}=require('./supabase-target.cjs');
 async function until(fn,label='condition'){for(let i=0;i<240;i++){if(await fn())return;await new Promise(r=>setTimeout(r,250))}throw Error('Timeout: '+label)}
 async function main(){
- const cli=spawnSync('supabase',['status','-o','json'],{encoding:'utf8'});assert.equal(cli.status,0,'Start local Supabase');const keys=JSON.parse(cli.stdout);assert.match(keys.API_URL,/^http:\/\/(127\.0\.0\.1|localhost):54321$/);
- async function admin(p,method='GET',body){const r=await fetch(keys.API_URL+p,{method,headers:{apikey:keys.SERVICE_ROLE_KEY,Authorization:'Bearer '+keys.SERVICE_ROLE_KEY,'Content-Type':'application/json',Prefer:'return=representation'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,`Fixture/inspection ${r.status}: ${p}`);return data}
+ const keys=testTarget();
+ async function admin(p,method='GET',body){const r=await fetch(keys.API_URL+p,{method,headers:apiHeaders(keys),body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,`Fixture/inspection ${r.status}: ${p}`);return data}
  async function user(){const email=`t07-${randomUUID()}@example.invalid`,password=randomBytes(32).toString('base64url');const u=await admin('/auth/v1/admin/users','POST',{email,password,email_confirm:true});return {id:u.id,email,password}}
  const owner=await user(),parent=await user(),other=await user(),lid=randomUUID();
  await admin('/rest/v1/learners','POST',{id:lid,display_name:'T07 synthetic learner'});
@@ -12,13 +14,13 @@ async function main(){
  const original=await fixture(),server=await start({url:keys.API_URL,publicKey:keys.ANON_KEY}),dir=fs.mkdtempSync(path.join(os.tmpdir(),'hsk-t07-'));let context;
  const errors=[];let page;
  const ready=async p=>p.waitForFunction(()=>typeof state!=='undefined'&&!!state&&!busy);
- const navigate=async()=>{await page.goto(server.url);await ready(page);await until(()=>page.locator('[data-action="sync-login"], [data-action="sync-logout"]').count())};
- const launch=async()=>{context=await chromium.launchPersistentContext(dir,{headless:true,channel:'chrome',timeout:30000,viewport:{width:390,height:844}});context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));await context.route('**/rest/v1/rpc/**',routeHandler);page=await context.newPage();await navigate()};
+ const navigate=async()=>{await page.goto(server.url);await ready(page);await openAccount(page)};
+ const launch=async()=>{context=await chromium.launchPersistentContext(dir,{headless:true,channel:'chrome',timeout:30000,env:browserEnvironment(),viewport:{width:390,height:844}});context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));await context.route('**/rest/v1/rpc/**',routeHandler);page=await context.newPage();await navigate()};
  const queue=()=>page.evaluate(()=>HSKStorage.atomic(db,['outbox'],'readonly',(tx,out)=>{const r=tx.objectStore('outbox').getAll();r.onsuccess=()=>out(r.result)}));
  const meta=()=>page.evaluate(async()=>{const c=await HSKStorage.metadata(db,'control');return {control:c,import:c?.import_id?await HSKStorage.metadata(db,'import:'+c.import_id):null}});
  const snapshot=()=>page.evaluate(()=>JSON.stringify(state));
- async function login(u){await page.locator('#sync-email').fill(u.email);await page.locator('#sync-password').fill(u.password);await page.locator('[data-action="sync-login"]').click();await page.locator('[data-action="sync-logout"]').waitFor()}
- async function logout(){await page.evaluate(()=>navigate('home'));await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor()}
+ async function login(u){await openAccount(page);await page.locator('#sync-email').fill(u.email);await page.locator('#sync-password').fill(u.password);await page.locator('[data-action="sync-login"]').click();await page.locator('[data-action="sync-logout"]').waitFor()}
+ async function logout(){await openAccount(page);await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor()}
  const readBackups=()=>page.evaluate(()=>HSKImport.backups(db));
  let stopNetwork=false,loseAck=false,lostId=null;
  async function routeHandler(route){
@@ -30,7 +32,7 @@ async function main(){
  try{
   await launch();
   // Actual v2 -> v3 structural upgrade in another isolated context, with a retained outbox item.
-  const upgrade=await chromium.launch({headless:true,channel:'chrome',timeout:30000});try{
+  const upgrade=await chromium.launch({headless:true,channel:'chrome',timeout:30000,env:browserEnvironment()});try{
    const uc=await upgrade.newContext(),up=await uc.newPage();await up.route('**/missing-inert-page',r=>r.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>isolated upgrade fixture</title>'}));await up.goto(server.url+'missing-inert-page');
    await up.evaluate(value=>new Promise((resolve,reject)=>{const r=indexedDB.open('hsk-quest-v1',2);r.onupgradeneeded=()=>{r.result.createObjectStore('state');r.result.createObjectStore('outbox',{keyPath:'operation_id'});r.result.createObjectStore('sync_meta')};r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,t=db.transaction(['state','outbox','sync_meta'],'readwrite');t.objectStore('state').put(value,'main');t.objectStore('outbox').add({operation_id:'retained-test-operation',profile_id:'old-test-owner'});t.objectStore('sync_meta').put({value:'retained'},'upgrade-marker');t.oncomplete=()=>{db.close();resolve()}}}),original);
    await up.addInitScript(()=>{globalThis.stateWrites=0;const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='state')stateWrites++;return put.apply(this,args)}});
@@ -40,22 +42,23 @@ async function main(){
    assert.deepEqual(await up.evaluate(()=>HSKStorage.metadata(db,'upgrade-marker')),{value:'retained'});await uc.close();
   }finally{await upgrade.close()}
   // Seed only this disposable profile via the actual T01 restore path.
-  await page.evaluate(async value=>{await commit(parseBackup(JSON.stringify(value)));navigate('home')},original);
+  const input=await openBackup(page);await input.setInputFiles({name:'synthetic-history.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
+  await page.locator('[data-action="backup-confirm"]').click();await until(()=>page.evaluate(()=>!!state.m01?.attempts.length),'T01 restore in account');
   const before=await snapshot();await login(parent);
-  await page.locator('[data-action="sync-import-preview"]').click();await until(()=>page.locator('#sync-panel').innerText().then(x=>x.includes('только ученику')),'parent refusal');
+  await openImport(page);await until(()=>page.locator('#sync-panel').innerText().then(x=>x.includes('профиль ученика не подключён')),'parent refusal');
   assert.equal((await readBackups()).length,0);assert.equal((await queue()).length,0);await logout();
   await login(owner);assert.equal((await meta()).control?.binding,undefined);
   const device=await page.evaluate(()=>HSKSync.installationId());
-  await page.locator('[data-action="sync-import-preview"]').click();await page.locator('#sync-import-owner').waitFor();
+  await openImport(page);await page.locator('#sync-import-owner').waitFor();
   assert.deepEqual(await admin('/rest/v1/devices?id=eq.'+device),[]);
   const b=(await readBackups())[0];assert.equal(b.text,before);assert.equal(b.source_hash,createHash('sha256').update(before).digest('hex'));assert.equal(await snapshot(),before);assert.equal((await queue()).length,0);
   const panel=await page.locator('#sync-panel').innerText();for(const text of ['Обычные тренировки: 3','Пиньинь: 2','Письмо: 2','M01: 2'])assert.ok(panel.includes(text));
   await page.locator('[data-action="sync-import-confirm"]').click();await until(()=>page.locator('#sync-panel').innerText().then(x=>x.includes('Подтверди принадлежность')));assert.equal((await queue()).length,0);
   // Download the exact backup, never the subsequently modified current state.
   const downloadPromise=page.waitForEvent('download');await page.locator('[data-action="sync-import-export"]').click();const download=await downloadPromise;assert.equal(fs.readFileSync(await download.path(),'utf8'),before);
-  const tab=await context.newPage();await tab.goto(server.url);await ready(tab);await tab.locator('[data-action="sync-logout"]').waitFor();await tab.locator('[data-action="sync-import-preview"]').click();await tab.locator('#sync-import-owner').waitFor();
+  const tab=await context.newPage();await tab.goto(server.url);await ready(tab);await openAccount(tab);await tab.locator('[data-action="sync-logout"]').waitFor();await openImport(tab);await tab.locator('#sync-import-owner').waitFor();
   // New local answer AFTER preview but BEFORE confirmation.
-  await page.evaluate(async()=>{await act('resume');await act('next');selection=0;await act('check');navigate('home')});
+  await page.evaluate(async()=>{await act('resume');await act('next');selection=0;await act('check');navigate('home')});await openAccount(page);
   stopNetwork=true;
   // Real IDB abort after an outbox.add request succeeded must roll back binding/meta/queue.
   const beforeAbort=await snapshot();
@@ -77,7 +80,7 @@ async function main(){
   const partial=await admin('/rest/v1/migration_imports?id=eq.'+iid);assert.equal(partial[0].status,'pending');
   await tab.close();await page.evaluate(()=>navigate('home'));
   // Continue the same active M01 during partial import.
-  await page.evaluate(async()=>{await act('m01-resume');if(page!=='m01')await act('m01-start-L01');await act('m01-hint');navigate('home')});
+  await page.evaluate(async()=>{await act('m01-resume');if(page!=='m01')await act('m01-start-L01');await act('m01-hint');navigate('home')});await openAccount(page);
   await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('hsk-auth-v1:')),v=JSON.parse(localStorage.getItem(k));v.session.expires_at=0;v.session.refresh_token='invalid-t07-refresh';localStorage.setItem(k,JSON.stringify(v));window.dispatchEvent(new Event('online'))});
   await page.locator('[data-action="sync-login"]').waitFor();
   const afterActions=await snapshot(),beforeCloseQueue=await queue();assert.ok(beforeCloseQueue.length);
@@ -109,7 +112,7 @@ async function main(){
   },{manifest,op:beforeCloseQueue.find(o=>manifest.items.some(i=>i.operation_id===o.operation_id))});assert.deepEqual(protectedStatus,[422,422]);
   assert.equal(ats.length,9);assert.ok(responses.some(r=>r.payload.hints?.length));assert.ok(responses.some(r=>r.kind==='model_view'));
   // Repeated finish/refresh never imports a second copy.
-  await page.locator('[data-action="sync-retry"]').click();await page.reload();await ready(page);await page.waitForTimeout(500);assert.equal((await admin('/rest/v1/attempts?learner_id=eq.'+lid)).length,9);assert.equal((await readBackups()).length,1);
+  await page.reload();await ready(page);await page.waitForTimeout(500);assert.equal((await admin('/rest/v1/attempts?learner_id=eq.'+lid)).length,9);assert.equal((await readBackups()).length,1);
   // The original active M01 still resumes and can produce the next saved state.
   await page.evaluate(async()=>{await act('m01-start-L01');const a=m01Active();a.draft.input=M01_DATA.words[m01Step(a).word].syllables.join('');await act('m01-menu');navigate('home')});await until(async()=>!(await queue()).length,'continuation ACK');assert.equal((await readBackups())[0].text,before);
   for(const width of [320,390]){await page.setViewportSize({width,height:844});await page.evaluate(()=>navigate('home'));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))}
@@ -117,13 +120,13 @@ async function main(){
   console.log('PASS T07 browser: parent denied, explicit preview/backup, 9 mixed attempts, missing ID mapping, new answers, partial import, lost ACK, browser restart, expired/invalid refresh, two tabs, account switch, exact PostgreSQL responses/checkpoints/links, completion and continued M01');
   // A second isolated database imports an identical fixed snapshot against existing history.
   // Use the original device ID for active attempts: ownership transfer is intentionally forbidden.
-  const ctx2=await chromium.launch({headless:true,channel:'chrome',timeout:30000});try{
+  const ctx2=await chromium.launch({headless:true,channel:'chrome',timeout:30000,env:browserEnvironment()});try{
    for(let repeat=0;repeat<2;repeat++){const c2=await ctx2.newContext({viewport:{width:320,height:844}}),p2=await c2.newPage();await p2.goto(server.url);await ready(p2);
    const oldPage=page;page=p2;
    // Capture exactly current native state; same ID mapping for the original missing-ID record.
    const currentState=await oldPage.evaluate(()=>structuredClone(state));
    await p2.evaluate(async({value,device})=>{await commit(value);const key='hsk-device-v1:'+HSK_SYNC_CONFIG.url;localStorage.setItem(key,device);navigate('home')},{value:currentState,device});
-   await login(owner);await p2.locator('[data-action="sync-import-preview"]').click();await p2.locator('#sync-import-owner').waitFor();
+   await login(owner);await openImport(p2);await p2.locator('#sync-import-owner').waitFor();
    // The synthetic second copy carries the persisted mapping, as a native-ID export would.
    const previewText=await p2.locator('#sync-panel').innerText();assert.ok(previewText.includes('Совпадений на сервере:'));
    await p2.locator('#sync-import-owner').check();await p2.locator('[data-action="sync-import-confirm"]').click();
@@ -131,12 +134,12 @@ async function main(){
    assert.equal((await admin('/rest/v1/attempts?learner_id=eq.'+lid)).length,9);await c2.close();page=oldPage;}
   }finally{await ctx2.close()}
   // Conflicting existing ID is retained for review; an independent new repeat still imports.
-  const collisionBrowser=await chromium.launch({headless:true,channel:'chrome',timeout:30000});try{
+  const collisionBrowser=await chromium.launch({headless:true,channel:'chrome',timeout:30000,env:browserEnvironment()});try{
    const cc=await collisionBrowser.newContext(),p3=await cc.newPage();await p3.goto(server.url);await ready(p3);const oldPage=page;
    const state3=await oldPage.evaluate(()=>structuredClone(state));state3.sessions[0].id=initial.control.id_map['sessions/0'];state3.sessions[1].note='different original data';
    const newRepeat=structuredClone(state3.sessions[1]);newRepeat.id=randomUUID();delete newRepeat.note;state3.sessions.push(newRepeat);
    page=p3;await p3.evaluate(async({value,device})=>{await commit(value);localStorage.setItem('hsk-device-v1:'+HSK_SYNC_CONFIG.url,device);navigate('home')},{value:state3,device});
-   await login(owner);await p3.locator('[data-action="sync-import-preview"]').click();await p3.locator('#sync-import-owner').waitFor();assert.ok((await p3.locator('#sync-panel').innerText()).includes('требуют разбора: 1'));
+   await login(owner);await openImport(p3);await p3.locator('#sync-import-owner').waitFor();assert.ok((await p3.locator('#sync-panel').innerText()).includes('требуют разбора: 1'));
    await p3.locator('#sync-import-owner').check();await p3.locator('[data-action="sync-import-confirm"]').click();
    await until(async()=>{const q=await queue();if(q.length!==1)return false;return await p3.evaluate(async()=>{const c=await HSKStorage.metadata(db,'control'),ops=await HSKQueue.pending(db,c.binding);return !!(await HSKStorage.metadata(db,HSKStorage.attemptKey(c.binding,ops[0].payload))).blocked?.remote?.checkpoint})},'one preserved collision');
    assert.equal((await meta()).import.status,'pending');assert.equal((await queue())[0].attempt_id,state3.sessions[1].id);
@@ -159,7 +162,7 @@ async function main(){
    await cc.close();page=oldPage;
   }finally{await collisionBrowser.close()}
   console.log('PASS T07 existing history: identical records reused without duplicates; differing native ID preserved as conflict, independent repeat accepted; parent/unrelated import RPC refused');
-  const corruptBrowser=await chromium.launch({headless:true,channel:'chrome',timeout:30000});try{
+  const corruptBrowser=await chromium.launch({headless:true,channel:'chrome',timeout:30000,env:browserEnvironment()});try{
    const badContext=await corruptBrowser.newContext(),badPage=await badContext.newPage();await badPage.goto(server.url);await ready(badPage);
    const bad=structuredClone(original);bad.m01.version=99;
    await badPage.evaluate(value=>HSKStorage.atomic(db,['state'],'readwrite',tx=>tx.objectStore('state').put(value,'main')),bad);

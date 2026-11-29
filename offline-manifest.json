@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "t04-4ece129429d79b4d885a",
+  "version": "t04-7d5612ed919efb8fd776",
   "scope": "/hsk-quest/",
   "lessons": [
     "L01",
@@ -9,8 +9,13 @@
     "L04",
     "L05"
   ],
-  "bytes": 897980,
+  "bytes": 901548,
   "resources": [
+    {
+      "url": "account.css",
+      "bytes": 1948,
+      "sha256": "aadbbb9569c62c0265e43e67c9519de23537d799fdbaebccb553fbf7f0a3a834"
+    },
     {
       "url": "analytics-view.js",
       "bytes": 8842,
@@ -249,8 +254,8 @@
     },
     {
       "url": "index.html",
-      "bytes": 46171,
-      "sha256": "5b9965208dfd8cc007326c54f50999d371e7c54ca4aa4f5419bc685c015aa4ef",
+      "bytes": 46459,
+      "sha256": "a6f2d525910c7e390cc9fd19ef8e9c476a01556913a126205042fd96d94b08fa",
       "aliases": [
         "./"
       ]
@@ -417,8 +422,8 @@
     },
     {
       "url": "offline-client.js",
-      "bytes": 7745,
-      "sha256": "abe5aca51bfb483fa26e7d27afaa0c67831eeeb25f7ca434d4c05c566b60ef8d"
+      "bytes": 7689,
+      "sha256": "9e4d67f1bfc935912a91dcd0cf33b2a770eaea1e611b0de3b6bd93022a388c03"
     },
     {
       "url": "parent-model.js",
@@ -460,8 +465,8 @@
     },
     {
       "url": "sync-client.js",
-      "bytes": 29596,
-      "sha256": "7f412b960a30dec4357906ffe383985a3d7c9c0007b27ea4c41887d944679f3d"
+      "bytes": 30984,
+      "sha256": "f37dc3ad7412e37d2ae112c15419e695f40a330d785e85461de28e46d488b67b"
     },
     {
       "url": "sync-config.js",
@@ -491,7 +496,7 @@
     {
       "url": "offline-version.js",
       "bytes": 75,
-      "sha256": "022d082fc862e8b2f45898e0dc931311cf2edfe3751e6e36a6852849364b1326"
+      "sha256": "2e90eda13a168b61c83b06b23104a2a06bce395595aa604a3d14e4f2325958e7"
     }
   ]
 }

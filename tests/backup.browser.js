@@ -4,7 +4,8 @@ async () => {
  const checks=[];
  const check=(ok,name)=>{if(!ok)throw new Error(name);checks.push(name)};
  check(await read()===undefined,'isolated empty database');
- navigate('progress');
+ navigate('account');
+ document.querySelector('#backup-file').closest('details').open=true;
  const empty=JSON.stringify(state);
  // Exercise the delegated file input event, not just the parser.
  const transfer=new DataTransfer();transfer.items.add(new File([empty],'backup.json',{type:'application/json'}));

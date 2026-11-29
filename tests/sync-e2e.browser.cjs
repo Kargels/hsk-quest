@@ -1,22 +1,11 @@
 // Real browser + local or explicitly selected hosted Supabase. Only public configuration is served.
-const assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),{randomUUID,randomBytes}=require('node:crypto');
+const assert=require('node:assert/strict'),{randomUUID,randomBytes}=require('node:crypto');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {start}=require('./sync-server.cjs');
 const {fixture}=require('./import-fixture.cjs');
+const {openAccount}=require('./account-navigation.cjs');
+const {testTarget,browserEnvironment,apiHeaders}=require('./supabase-target.cjs');
 async function until(fn){for(let i=0;i<160;i++){if(await fn())return;await new Promise(r=>setTimeout(r,250))}throw Error('Condition did not settle')}
-function testTarget(){
- if(!process.env.HSK_QA_URL){
-  const local=spawnSync('supabase',['status','-o','json'],{encoding:'utf8'});
-  assert.equal(local.status,0,'Start local Supabase first');
-  const keys=JSON.parse(local.stdout);
-  assert.match(keys.API_URL,/^http:\/\/(127\.0\.0\.1|localhost):54321$/);
-  return keys;
- }
- const {HSK_QA_URL:url,HSK_QA_CONFIRMED_TARGET:confirmed,HSK_QA_PUBLISHABLE_KEY:publicKey,HSK_QA_ADMIN_KEY:adminKey}=process.env;
- if(url!==confirmed||!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url))throw Error('An explicitly confirmed hosted project origin is required');
- if(!publicKey?.startsWith('sb_publishable_')||!adminKey||adminKey===publicKey)throw Error('Supply separate project keys through the local environment');
- return {API_URL:url,ANON_KEY:publicKey,SERVICE_ROLE_KEY:adminKey};
-}
 async function testSite(keys){
  const pages=process.env.HSK_QA_PAGES_URL;
  if(!pages)return start({url:keys.API_URL,publicKey:keys.ANON_KEY});
@@ -63,24 +52,23 @@ async function checkLoginForm(page,context,formId){
 async function main(){
  const keys=testTarget();
  const server=await testSite(keys);let browser;
- const adminHeaders={apikey:keys.SERVICE_ROLE_KEY,'Content-Type':'application/json',Prefer:'return=representation'};
- if(!keys.SERVICE_ROLE_KEY.startsWith('sb_secret_'))adminHeaders.Authorization='Bearer '+keys.SERVICE_ROLE_KEY;
+ const adminHeaders=apiHeaders(keys);
  async function admin(path,method='GET',body){const r=await fetch(keys.API_URL+path,{method,headers:adminHeaders,body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,`Setup/inspection failed ${r.status} ${path}`);return data}
  async function makeUser(){const email=`t06-${randomUUID()}@example.invalid`,password=randomBytes(30).toString('base64url');const u=await admin('/auth/v1/admin/users','POST',{email,password,email_confirm:true});return {id:u.id,email,password}}
  try{
   const owner=await makeUser(),other=await makeUser(),learner=randomUUID();
   await admin('/rest/v1/learners','POST',{id:learner,display_name:'T06 isolated fixture'});
   await admin('/rest/v1/learner_access','POST',{learner_id:learner,auth_user_id:owner.id,role:'student'});
-  const browserEnv={...process.env};delete browserEnv.HSK_QA_ADMIN_KEY;
-  browser=await chromium.launch({headless:true,channel:'chrome',env:browserEnv});const context=await browser.newContext({viewport:{width:390,height:844}});
+  browser=await chromium.launch({headless:true,channel:'chrome',env:browserEnvironment()});const context=await browser.newContext({viewport:{width:390,height:844}});
   let page=await context.newPage();const errors=[];context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));page.on('pageerror',e=>errors.push(e.message));
-  const ready=async p=>p.waitForFunction(()=>typeof state!=='undefined'&&!!state&&!busy&&document.querySelector('[data-action="sync-login"], [data-action="sync-logout"]')).catch(async e=>{console.error('READY:',await p.locator('body').innerText(),errors);throw e});
-  await page.goto(server.url);await ready(page);
+  const ready=async p=>p.waitForFunction(()=>typeof state!=='undefined'&&!!state&&!busy).catch(async e=>{console.error('READY:',await p.locator('body').innerText(),errors);throw e});
+  await page.goto(server.url);await ready(page);await openAccount(page);
   const beforeSignIn=await page.evaluate(()=>HSKStorage.read(db));
   await checkLoginForm(page,context,'sync-login-form');
   assert.deepEqual(await page.evaluate(()=>HSKStorage.read(db)),beforeSignIn);
   assert.match(await page.locator('[data-sync-message]').innerText(),/Сохранено на устройстве/);
   async function login(p,u,{duringReconnect=false}={}){
+   await openAccount(p);
    const email=p.locator('#sync-email'),password=p.locator('#sync-password');
    await email.fill(u.email);await password.fill(u.password);
    if(duringReconnect){
@@ -157,13 +145,13 @@ async function main(){
   await page.evaluate(async()=>{await act('next');selection=0;await act('check')});await drained(page);
   assert.ok(await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('hsk-auth-v1:'));return JSON.parse(localStorage.getItem(k)).session.expires_at>Date.now()/1000}));
   await context.setOffline(true);await page.evaluate(async()=>{await act('next');selection=0;await act('check')});const beforeSwitch=await queue(page);assert.ok(beforeSwitch.length);
-  await page.evaluate(()=>navigate('home'));await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor();
+  await page.evaluate(()=>navigate('home'));await openAccount(page);await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor();
   await context.setOffline(false);await login(page,other,{duringReconnect:true});await page.waitForTimeout(1300);assert.deepEqual(await queue(page),beforeSwitch);assert.match(await page.locator('#sync-panel').innerText(),/владельц/);
   await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor();await login(page,owner);await drained(page);
   await tab.close();console.log('PASS browser: expired access token, two tabs, logout/account switch retains original owner queue');
   // Invalid refresh token requires login, not deleting operations.
   await context.setOffline(true);await page.evaluate(async()=>{await act('resume');await act('next');selection=0;await act('check');const k=Object.keys(localStorage).find(k=>k.startsWith('hsk-auth-v1:'));const s=JSON.parse(localStorage.getItem(k));s.session.expires_at=0;s.session.refresh_token='invalid-test-token';localStorage.setItem(k,JSON.stringify(s))});
-  const expiredPending=await queue(page);await context.setOffline(false);await page.evaluate(()=>{navigate('home');window.dispatchEvent(new Event('online'))});await page.locator('[data-action="sync-login"]').waitFor();assert.deepEqual(await queue(page),expiredPending);await login(page,owner);await drained(page);
+  const expiredPending=await queue(page);await context.setOffline(false);await page.evaluate(()=>{navigate('home');window.dispatchEvent(new Event('online'))});await openAccount(page);await page.locator('[data-action="sync-login"]').waitFor();assert.deepEqual(await queue(page),expiredPending);await login(page,owner);await drained(page);
   console.log('PASS browser: invalid refresh requires re-login without queue loss');
   // Server-side competing revision for ONE attempt; independent attempt must drain.
   await context.setOffline(true);await page.evaluate(async()=>{await act('resume');await act('next');selection=0;await act('check');await act('py-resume');await act('py-hint')});
@@ -178,7 +166,7 @@ async function main(){
   await admin('/rest/v1/devices?id=eq.'+device,'PATCH',{revoked_at:new Date().toISOString()});
   await page.evaluate(async()=>{await act('py-resume');await act('py-hint')});await until(()=>page.evaluate(async()=>{const c=await HSKStorage.metadata(db,'control');for(const o of await HSKQueue.pending(db,c.binding)){const m=await HSKStorage.metadata(db,HSKStorage.attemptKey(c.binding,o.payload));if(m?.blocked?.code===403)return true}return false}));
   assert.ok((await queue(page)).some(x=>x.source==='legacy_pinyin'));console.log('PASS browser: real access refusal retains queue and local learning');
-  await admin('/rest/v1/devices?id=eq.'+device,'PATCH',{revoked_at:null});await page.evaluate(()=>navigate('home'));await page.locator('[data-action="sync-retry"]').click();
+  await admin('/rest/v1/devices?id=eq.'+device,'PATCH',{revoked_at:null});await page.evaluate(()=>navigate('home'));await openAccount(page);await page.locator('[data-action="sync-retry"]').click();
   await until(async()=>{const q=await queue(page);return q.length>0&&q.every(x=>x.source==='legacy_daily')});
   console.log('PASS browser: explicit retry after access restored; conflict stays blocked');
   // SW must never store API/Auth, including successful session requests.
@@ -209,7 +197,7 @@ async function main(){
   assert.deepEqual(await p2.evaluate(()=>HSKStorage.read(db)),oldHistory);
   assert.deepEqual(await freshAttempts(),[]);
   assert.equal((await queue(p2)).length,0);
-  await p2.reload();await ready(p2);
+  await p2.reload();await ready(p2);await openAccount(p2);
   assert.deepEqual(await p2.evaluate(()=>HSKStorage.read(db)),oldHistory);
   await p2.getByText('Нет результатов для отправки.',{exact:true}).first().waitFor();
   assert.doesNotMatch(await p2.locator('#sync-panel').innerText(),/Подключи профиль/);
@@ -247,7 +235,7 @@ async function main(){
   assert.deepEqual(await p2.evaluate(()=>HSKStorage.read(db)),oldResult);
   await local.setOffline(false);await p2.evaluate(()=>window.dispatchEvent(new Event('online')));
   await drained(p2);
-  await until(async()=>await p2.locator('#sync-status').innerText()==='Результаты получены сервером.');
+  await review.getByText(/Тренировка получена сервером/).waitFor();
   const [sentOld,...otherOld]=await freshAttempts();
   assert.equal(otherOld.length,0,'Confirmation sends exactly one archived attempt');
   assert.equal(sentOld.native_id,oldId);assert.equal(sentOld.status,'completed');
@@ -259,7 +247,8 @@ async function main(){
   await p2.evaluate(()=>act('retry'));
   const freshId=await finishDaily(p2);
   await p2.evaluate(()=>navigate('home'));
-  await drained(p2);
+  await drained(p2);await openAccount(p2);
+  await until(async()=>await p2.locator('[data-sync-message]').innerText()==='Результаты получены сервером.');
   const delivered=await freshAttempts(),freshAttempt=delivered.find(a=>a.native_id===freshId);
   assert.equal(delivered.length,2,'Only the explicitly sent archived result and the new attempt reach the server');
   assert.equal(freshAttempt?.native_id,freshId);

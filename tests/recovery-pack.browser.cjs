@@ -7,6 +7,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {fixture} = require('./import-fixture.cjs');
+const {openAccount} = require('./account-navigation.cjs');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hsk-recovery-test-'));
@@ -57,6 +58,7 @@ async function main() {
       };
     }));
     const install = async () => {
+      await openAccount(page);
       const button = page.locator('[data-action="offline-download"]');
       await button.click();
     };
