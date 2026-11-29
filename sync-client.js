@@ -1,7 +1,7 @@
 // Native Auth/REST transport; no SDK, administrative credentials or automatic import.
 const HSKSync=(()=>{
  let db,config,sessionKey,deviceKey,started=false,running=false,again=false,timer,attempt=0,nextAt=0;
- let message='Сохранено на устройстве',loginMessage='',binding=null,user=null,working=false,plan=null,importState=null,newOnly=false;
+ let message='Сохранено на устройстве',loginMessage='',binding=null,user=null,working=false,plan=null,importState=null,newOnly=false,dailyReview=null;
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const error=(code,text)=>Object.assign(new Error(text),{code});
  function settings(value){
@@ -40,11 +40,8 @@ const HSKSync=(()=>{
   try{return await request(path,{...options,token:first})}catch(e){if(e.code!==401)throw e;const fresh=await token(expected,true,first);try{return await request(path,{...options,token:fresh})}catch(second){if(second.code===401)await lock(()=>{if(saved().session?.user.id===expected)save(null)});throw second}}
  }
  function installationId(){let id=localStorage.getItem(deviceKey);if(!id){id=crypto.randomUUID();localStorage.setItem(deviceKey,id)}return id}
- const cloudSaved=()=>{
-  if(newOnly)return 'Нет неотправленных новых результатов.';
-  return new URL(config.url).hostname.endsWith('.supabase.co')
-   ?'Сохранено в облаке':'Сохранено в облаке (локальный Supabase)';
- };
+ const emptyQueueMessage=async identity=>await HSKStorage.metadata(db,HSKStorage.receiptKey(identity))
+  ?'Результаты получены сервером.':'Нет результатов для отправки.';
  async function studentIdentity(){
   const profile_id=saved().session?.user.id;
   if(!profile_id)throw error(401,'Требуется вход ученика.');
@@ -76,7 +73,7 @@ const HSKSync=(()=>{
  function body(){
   if(!config)return '<p class="mini">Сохранено на устройстве. Подключение синхронизации не настроено.</p>';
   const s=saved().session;user=s?.user||null;
-  return `<h2>Синхронизация прогресса</h2><p class="mini">${esc(new URL(config.url).hostname)} · Подключи профиль, чтобы отправлять результаты в кабинет родителя.</p><p data-sync-message role="status" aria-live="polite">${esc(message)}</p>${s?`<p style="overflow-wrap:anywhere">${esc(s.user.email)}</p>${binding?`<p class="mini">Профиль закреплён за исходным владельцем. ${newOnly?'Занятия, начатые до подключения, остались на устройстве. Чтобы отправить результат, начни новое занятие. ':''}${binding.profile_id!==s.user.id?'Выполни вход под владельцем; чужая очередь не отправляется.':''}</p>`:`<p class="mini">Можно отправлять только новые занятия. Уже начатые и завершённые останутся на устройстве.</p><button class="secondary" data-action="sync-bind" ${working?'disabled':''}>Начать синхронизацию новых занятий</button><button class="secondary" data-action="sync-import-preview" ${working?'disabled':''}>Перенести существующий прогресс</button>`}<button class="textbutton" data-action="sync-logout" ${working?'disabled':''}>Выйти (очередь останется)</button>`:loginForm()}${importBody(s)}<button class="textbutton" data-action="sync-retry" ${working?'disabled':''}>${importState&&importState.status!=='completed'?'Продолжить перенос':'Повторить синхронизацию'}</button>`;
+  return `<h2>Синхронизация прогресса</h2><p class="mini">${binding?'Профиль подключён. Новые результаты отправляются в кабинет родителя.':'Подключи профиль, чтобы отправлять результаты в кабинет родителя.'}</p><p data-sync-message role="status" aria-live="polite">${esc(message)}</p>${s?`<p style="overflow-wrap:anywhere">${esc(s.user.email)}</p>${binding?`<p class="mini">Профиль закреплён за исходным владельцем. ${newOnly?'Занятия, начатые до подключения, остаются на устройстве. Отправку отдельной обычной тренировки можно проверить на экране результата. ':''}${binding.profile_id!==s.user.id?'Выполни вход под владельцем; чужая очередь не отправляется.':''}</p>`:`<p class="mini">Можно отправлять только новые занятия. Уже начатые и завершённые останутся на устройстве.</p><button class="secondary" data-action="sync-bind" ${working?'disabled':''}>Начать синхронизацию новых занятий</button><button class="secondary" data-action="sync-import-preview" ${working?'disabled':''}>Перенести существующий прогресс</button>`}<button class="textbutton" data-action="sync-logout" ${working?'disabled':''}>Выйти (очередь останется)</button>`:loginForm()}${importBody(s)}<button class="textbutton" data-action="sync-retry" ${working?'disabled':''}>${importState&&importState.status!=='completed'?'Продолжить перенос':'Повторить синхронизацию'}</button>`;
  }
  function importBody(s){
   if(!s)return '';
@@ -84,6 +81,64 @@ const HSKSync=(()=>{
   if(!plan||plan.identity.profile_id!==s.user.id)return '';
   const names={legacy_daily:'Обычные тренировки',legacy_pinyin:'Пиньинь',legacy_hanzi:'Письмо',m01:'M01'};
   return `<section aria-label="Предпросмотр переноса"><h3>Результаты для ${esc(plan.learnerName)}</h3>${plan.counts.map(c=>`<p>${names[c.source]}: ${c.total}; завершено ${c.completed}; незавершено ${c.unfinished}.</p>`).join('')}<p class="mini">Снимок зафиксирован. Новые ответы будут отправлены после него. Совпадений на сервере: ${plan.expected.filter(x=>x.match&&!x.conflict).length}; требуют разбора: ${plan.expected.filter(x=>x.conflict).length}.</p><button class="secondary" data-action="sync-import-export">Скачать резервный JSON до переноса</button><label><input id="sync-import-owner" type="checkbox"> Подтверждаю: эти результаты принадлежат ученику ${esc(plan.learnerName)} (${esc(s.user.email)})</label><button class="primary" data-action="sync-import-confirm" ${working?'disabled':''}>Подтвердить перенос</button><button class="textbutton" data-action="sync-import-cancel">Отмена</button></section>`;
+ }
+ function dailyBody(index){
+  if(saved().session?.user.id!==binding?.profile_id)return '<p>Чтобы проверить отправку, войди под владельцем профиля на главной странице.</p>';
+  const review=dailyReview?.index===index?dailyReview:null;
+  const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('ru-RU'):'Нет данных';
+  return `<h2>Отправка этой тренировки</h2>${review?`<p>Результат: ${esc(review.score)}</p><p class="mini">Начало: ${esc(date(review.started))}<br>Завершение: ${esc(date(review.finished))}<br>${esc(review.timing)}</p><p role="status">${esc(review.status)}</p>${review.canSend?'<p class="mini">Подтверди, что эта тренировка принадлежит подключённому ученику.</p><button class="primary" data-action="sync-daily-confirm">Подтвердить отправку этой тренировки</button>':''}`:''}<button class="textbutton" data-action="sync-daily-inspect" ${working?'disabled':''}>Проверить отправку этой тренировки</button>`;
+ }
+ function dailyCard(index){
+  return `<section class="card" id="sync-daily-panel" data-index="${index}" ${!config||!binding?'hidden':''}>${config&&binding?dailyBody(index):''}</section>`;
+ }
+ async function inspectDaily(index){
+  const control=await HSKStorage.metadata(db,'control'),identity=control?.binding;
+  if(!identity||control.server!==config.url||saved().session?.user.id!==identity.profile_id)throw Error('Войди под владельцем подключённого профиля.');
+  const current=await HSKStorage.read(db),s=HSKImport.normalize(validateState(current),control.id_map).sessions[index];
+  if(!s)throw Error('Эта завершённая тренировка не найдена на устройстве.');
+  const payload={source:'legacy_daily',attempt_id:s.id},k=HSKStorage.attemptKey(identity,payload);
+  const [metadata,queue]=await Promise.all([HSKStorage.metadata(db,k),HSKQueue.pending(db,identity)]);
+  const localOnly=!!control.local_only_attempts?.includes(HSKAdapters.key(payload.source,payload.attempt_id));
+  const timing=localOnly?'Попытка уже была на устройстве при подключении профиля.':Array.isArray(control.local_only_attempts)?'Этой попытки ещё не было в локальной истории при подключении профиля.':'Время подключения для этой попытки неизвестно.';
+  const review={index,identity,k,timing,score:`${s.correct}/${s.total}`,started:s.startedAt,finished:s.completedAt,canSend:false};
+  const enqueued=queue.some(op=>op.source===payload.source&&op.attempt_id===payload.attempt_id);
+  let remote;
+  try{
+   const params=new URLSearchParams({learner_id:'eq.'+identity.learner_id,source:'eq.legacy_daily',native_id:'eq.'+s.id,select:'id,status'});
+   [remote]=await api('/rest/v1/attempts?'+params,{},identity.profile_id);
+   if(remote?.status==='completed'){
+    const [checkpoint]=await api('/rest/v1/attempt_checkpoints?attempt_id=eq.'+remote.id+'&select=payload',{},identity.profile_id);
+    const matched=checkpoint?.payload?.raw&&await HSKImport.contentHash(checkpoint.payload.raw)===await HSKImport.contentHash(s);
+    review.status=matched?'Тренировка получена сервером. Обнови родительский кабинет.':'На сервере есть тренировка с этим ID, но её данные отличаются. Прогресс сохранён.';
+    return review;
+   }
+  }catch(e){
+   review.status=metadata?.acked===metadata?.revision&&metadata?.acked>0?'Сервер уже подтвердил эту тренировку.':enqueued?'Тренировка в очереди. Для проверки сервера нужно подключение.':'Сервер не удалось проверить. Подключись к интернету и повтори проверку.';
+   return review;
+  }
+  if(enqueued)review.status=metadata?.blocked?'Тренировка в очереди, но сервер пока её не принял. Проверь статус синхронизации.':'Тренировка в очереди и ждёт подтверждения сервера.';
+  else if(remote||metadata)review.status='Статусы устройства и сервера не совпали. Обратись к администратору. Прогресс сохранён.';
+  else{
+   review.status=localOnly?'Сохранена на устройстве. На сервере этой тренировки нет.':'На сервере и в очереди этой тренировки нет.';
+   const [item]=await HSKAdapters.prepare({},{sessions:[s]});
+   review.item=item;review.expected=HSKStorage.snapshot(current);
+   review.repair=Array.isArray(control.local_only_attempts)&&!localOnly;
+   review.canSend=!review.repair;
+  }
+  return review;
+ }
+ async function queueReviewedDaily(review){
+  await lock(async()=>{
+   if(saved().session?.user.id!==review.identity.profile_id)throw Error('Сессия изменилась. Проверь тренировку ещё раз.');
+   await HSKStorage.enqueueCompletedDaily(db,{binding:review.identity,server:config.url,expected:review.expected,item:review.item});
+  });
+  dailyReview={...review,item:null,expected:null,repair:false,canSend:false,waiting:true,status:'Тренировка в очереди и ждёт подтверждения сервера.'};
+ }
+ async function checkDailyReceipt(identity){
+  if(!dailyReview?.waiting||dailyReview.identity.profile_id!==identity.profile_id)return;
+  const reviewed=await HSKStorage.metadata(db,dailyReview.k);
+  if(reviewed?.acked>0){dailyReview.waiting=false;dailyReview.status='Тренировка получена сервером. Обнови родительский кабинет.'}
+  else if(reviewed?.blocked){dailyReview.waiting=false;dailyReview.status='Сервер пока не принял тренировку. Операция сохранена в очереди.'}
  }
  async function importIdentity(){
   const identity=await studentIdentity();
@@ -124,6 +179,8 @@ const HSKSync=(()=>{
   }
   const status=document.querySelector('#sync-status');
   if(status)status.textContent=config?message:'Сохранено на устройстве';
+  const daily=document.querySelector('#sync-daily-panel');
+  if(daily){daily.hidden=!config||!binding;if(!daily.hidden)daily.innerHTML=dailyBody(Number(daily.dataset.index))}
  }
  async function connect(){
   if((await HSKStorage.metadata(db,'control'))?.binding)throw Error('Профиль уже подключён.');
@@ -158,7 +215,7 @@ const HSKSync=(()=>{
    if(control.server!==config.url){message='Ошибка синхронизации: привязка другого сервера. Очередь сохранена.';return}
    const queue=await HSKQueue.pending(db,binding);
    if(!s||s.user.id!==binding.profile_id){message='Требуется вход владельца. Сохранено на устройстве.';return}
-   if(!queue.length){await verifyImport(control);message=cloudSaved();attempt=0;nextAt=0;return}
+   if(!queue.length){await verifyImport(control);await checkDailyReceipt(binding);message=await emptyQueueMessage(binding);attempt=0;nextAt=0;return}
    if(Date.now()<nextAt){message='Сохранено на устройстве. Отправим при подключении.';timer=setTimeout(kick,nextAt-Date.now());return}
    message='Синхронизация…';paint();
    const results=await HSKQueue.flush(db,{...binding,transport:{send:async(op,identity)=>{
@@ -179,7 +236,8 @@ const HSKSync=(()=>{
    const states=await Promise.all(pending.map(op=>HSKStorage.metadata(db,HSKStorage.attemptKey(op,op.payload))));
    if(states.some(x=>x?.last_error?.code===401)){message='Требуется вход. Очередь сохранена.';return}
    const blocked=states.some(x=>x?.blocked);
-   message=blocked?'Ошибка синхронизации: нет доступа или конфликт попытки. Остальные попытки отправляются.':pending.length?'Сохранено на устройстве. Отправим при подключении.':cloudSaved();
+   message=blocked?'Ошибка синхронизации: нет доступа или конфликт попытки. Остальные попытки отправляются.':pending.length?'Сохранено на устройстве. Отправим при подключении.':await emptyQueueMessage(binding);
+   await checkDailyReceipt(binding);
    if(pending.length&&states.some(x=>!x?.blocked)){
     attempt=results.some(x=>x.outcome==='retry')?attempt+1:0;
     nextAt=Date.now()+Math.min(60000,1000*2**Math.min(attempt,6))*(0.5+Math.random()*0.5);timer=setTimeout(kick,nextAt-Date.now());
@@ -213,10 +271,20 @@ const HSKSync=(()=>{
     const url=URL.createObjectURL(new Blob([backup.text],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='hsk-before-import-'+backup.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
    }else if(name==='sync-import-cancel'){plan=null;
    }else if(name==='sync-logout'){
-    plan=null;loginMessage='';
+    plan=null;dailyReview=null;loginMessage='';
     await lock(async()=>{const s=saved().session;save(null);await HSKQueue.setActiveProfile(db,null);if(s)try{await request('/auth/v1/logout?scope=local',{method:'POST',token:s.access_token})}catch{}});
     message='Выход выполнен. Локальный прогресс и очередь сохранены.';
    }else if(name==='sync-bind'){await connect();plan=null;}
+   else if(name==='sync-daily-inspect'){
+    const panel=document.querySelector('#sync-daily-panel');if(!panel)return;
+    dailyReview=await inspectDaily(Number(panel.dataset.index));
+    if(!dailyReview.repair)return;
+    await queueReviewedDaily(dailyReview);
+   }else if(name==='sync-daily-confirm'){
+    const panel=document.querySelector('#sync-daily-panel'),review=dailyReview;
+    if(!panel||!review?.canSend||review.index!==Number(panel.dataset.index))return;
+    await queueReviewedDaily(review);
+   }
    else if(name==='sync-retry'&&binding&&saved().session?.user.id===binding.profile_id){
     const c=await HSKStorage.metadata(db,'control');if(c?.server===config.url)await HSKQueue.retryDenied(db,binding);
    }
@@ -235,5 +303,5 @@ const HSKSync=(()=>{
    await synchronize();
   }catch(e){message=e.message;config=null;const status=document.querySelector('#sync-status');if(status)status.textContent=message}
  }
- return Object.freeze({start,card,action,kick,installationId,settings});
+ return Object.freeze({start,card,dailyCard,action,kick,installationId,settings});
 })();

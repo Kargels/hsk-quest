@@ -54,7 +54,8 @@ const HSKQueue=(()=>{
    if(++ready!==2||!op.result||r.result?.lease?.token!==claim.token)return;
    const status={...r.result};delete status.lease;
    if(ack&&ack.operation_id===claim.op.operation_id&&ack.revision===claim.op.revision&&ack.payload_hash===claim.op.payload_hash&&same(ack,claim.op)){
-    queue.delete(claim.op.operation_id);status.acked=ack.revision;delete status.last_error;result('ack');
+    queue.delete(claim.op.operation_id);status.acked=ack.revision;delete status.last_error;
+    meta.put(true,HSKStorage.receiptKey(claim.op));result('ack');
    }else{
     status.last_error={code:error?.code||'invalid_ack',message:String(error?.message||'Подтверждение не соответствует операции')};
     // Permanent refusal blocks just this attempt; leave original operations intact.

@@ -31,6 +31,19 @@ test('ACK loss retries identical ID and bytes, no duplicate result, ACK never up
  x.run("mock.fault(state.session.id,'lose_ack')");await flush(x);assert.equal(ops(x).length,1);assert.equal(JSON.stringify(ops(x)[0]),bytes);assert.equal(x.run('mock.inspect().accepted'),1);
  await flush(x);assert.equal(ops(x).length,0);assert.equal(x.run('mock.inspect().accepted'),1);assert.equal(x.snapshot(),snapshot);assert.equal(x.db.puts,puts);
 });
+test('confirming one local daily attempt is atomic and concurrent confirmation cannot duplicate it',async()=>{
+ const x=h();await x.run("act('start')");await complete(x);await bind(x);setupMock(x);
+ x.context.expected=x.snapshot();
+ x.context.binding=control(x).binding;
+ [x.context.manual]=await x.run('HSKAdapters.prepare({},{sessions:[state.sessions[0]]})');
+ const confirm=()=>x.run('HSKStorage.enqueueCompletedDaily(db,{binding,expected,item:manual})');
+ const writes=await Promise.allSettled([confirm(),confirm()]);
+ assert.equal(writes.filter(result=>result.status==='fulfilled').length,1);
+ assert.equal(ops(x).length,1);assert.equal(ops(x)[0].revision,1);assert.equal(x.snapshot(),x.context.expected);
+ await flush(x);assert.equal(ops(x).length,0);assert.equal(x.snapshot(),x.context.expected);
+ assert.equal(x.run('mock.inspect().accepted'),1);
+ assert.equal(await x.run('HSKStorage.metadata(db,HSKStorage.receiptKey(binding))'),true);
+});
 test('sequential revisions and repetitions preserve first answers and distinct attempt IDs',async()=>{
  const x=h();await bind(x);await x.run("act('start')");await complete(x);await x.run("act('retry')");setupMock(x);
  const all=ops(x),first=all[0].attempt_id,one=all.filter(o=>o.attempt_id===first);

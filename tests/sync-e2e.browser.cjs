@@ -211,8 +211,9 @@ async function main(){
   assert.equal((await queue(p2)).length,0);
   await p2.reload();await ready(p2);
   assert.deepEqual(await p2.evaluate(()=>HSKStorage.read(db)),oldHistory);
-  const freshId=await p2.evaluate(async()=>{
-   async function finishDaily(){
+  await p2.getByText('Нет результатов для отправки.',{exact:true}).first().waitFor();
+  assert.doesNotMatch(await p2.locator('#sync-panel').innerText(),/Подключи профиль/);
+  async function finishDaily(p){return p.evaluate(async()=>{
     const max=state.session.items.length;
     for(let i=0;i<max&&state.session;i++){
      const session=state.session;
@@ -220,22 +221,68 @@ async function main(){
      await act('next');
     }
     if(state.session)throw Error('Daily practice did not complete');
-   }
+     return state.sessions.at(-1).id;
+  })}
+  await p2.evaluate(async()=>{
    await act('py-resume');await act('py-hint');
    await act('hz-resume');await act('hz-giveup');
    await act('m01-start-L01');await act('m01-hint');
-   await act('resume');await finishDaily();
-   await act('retry');const id=state.session.id;await finishDaily();navigate('home');
-   return id;
+   await act('resume');
   });
+  const oldId=await finishDaily(p2);
+  const oldResult=await p2.evaluate(()=>HSKStorage.read(db));
+  assert.deepEqual(await queue(p2),[]);
+  await p2.locator('[data-action="sync-daily-inspect"]').click();
+  const review=p2.locator('#sync-daily-panel');
+  await review.getByText('Попытка уже была на устройстве при подключении профиля.',{exact:false}).waitFor();
+  assert.deepEqual(await freshAttempts(),[]);
+  assert.deepEqual(await queue(p2),[]);
+  await local.setOffline(true);
+  await review.locator('[data-action="sync-daily-confirm"]').click();
+  await until(async()=> (await queue(p2)).length===1);
+  const [manual]=await queue(p2);
+  assert.equal(manual.attempt_id,oldId);
+  assert.equal(manual.base_revision,0);
+  assert.deepEqual(manual.payload.raw,oldResult.sessions.at(-1));
+  assert.deepEqual(await p2.evaluate(()=>HSKStorage.read(db)),oldResult);
+  await local.setOffline(false);await p2.evaluate(()=>window.dispatchEvent(new Event('online')));
   await drained(p2);
-  const [freshAttempt,...unexpected]=await freshAttempts();
-  assert.equal(unexpected.length,0,'Old completed or continued attempts must never reach the server');
+  await until(async()=>await p2.locator('#sync-status').innerText()==='Результаты получены сервером.');
+  const [sentOld,...otherOld]=await freshAttempts();
+  assert.equal(otherOld.length,0,'Confirmation sends exactly one archived attempt');
+  assert.equal(sentOld.native_id,oldId);assert.equal(sentOld.status,'completed');
+  const [storedOld]=await admin('/rest/v1/attempt_checkpoints?attempt_id=eq.'+sentOld.id);
+  assert.deepEqual(storedOld.payload.raw,oldResult.sessions.at(-1));
+  await review.locator('[data-action="sync-daily-inspect"]').click();
+  await review.getByText(/Тренировка получена сервером/).waitFor();
+  assert.equal(await review.locator('[data-action="sync-daily-confirm"]').count(),0);
+  await p2.evaluate(()=>act('retry'));
+  const freshId=await finishDaily(p2);
+  await p2.evaluate(()=>navigate('home'));
+  await drained(p2);
+  const delivered=await freshAttempts(),freshAttempt=delivered.find(a=>a.native_id===freshId);
+  assert.equal(delivered.length,2,'Only the explicitly sent archived result and the new attempt reach the server');
   assert.equal(freshAttempt?.native_id,freshId);
   assert.equal(freshAttempt.status,'completed');
   const restoredHistory=await p2.evaluate(()=>HSKStorage.read(db));
   assert.deepEqual(restoredHistory.sessions.slice(0,oldHistory.sessions.length),oldHistory.sessions);
   assert.ok(restoredHistory.sessions.some(s=>s.id===oldHistory.session.id),'Continued old session is still local');
+  const missed=await p2.evaluate(async()=>{
+   const snapshot=await HSKStorage.read(db),raw={...snapshot.sessions.at(-1),id:crypto.randomUUID()};
+   snapshot.sessions.push(raw);
+   // Simulate a prior version saving one post-binding result without writing its outbox entry.
+   await HSKStorage.atomic(db,['state'],'readwrite',tx=>tx.objectStore('state').put(snapshot,'main'));
+   return raw;
+  });
+  await p2.reload();await ready(p2);await p2.evaluate(()=>navigate('result'));
+  assert.deepEqual(await queue(p2),[]);
+  await p2.locator('[data-action="sync-daily-inspect"]').click();
+  await review.getByText(/Тренировка получена сервером/).waitFor();
+  assert.equal(await review.locator('[data-action="sync-daily-confirm"]').count(),0);
+  const repaired=(await freshAttempts()).find(a=>a.native_id===missed.id);
+  assert.equal(repaired?.status,'completed');
+  const [storedRepair]=await admin('/rest/v1/attempt_checkpoints?attempt_id=eq.'+repaired.id);
+  assert.deepEqual(storedRepair.payload.raw,missed);
   const linkedParentContext=await browser.newContext();
   const linkedParentPage=await linkedParentContext.newPage();
   await linkedParentPage.goto(server.url+'parent.html');
@@ -244,9 +291,11 @@ async function main(){
   await linkedParentPage.locator('#parent-password').fill(freshParent.password);
   await linkedParentPage.locator('#parent-password').press('Enter');
   await linkedParentPage.locator('#parent-history [data-attempt="'+freshAttempt.id+'"]').waitFor();
-  assert.equal(await linkedParentPage.locator('#summary-total').innerText(),'1');
+  await linkedParentPage.locator('#parent-history [data-attempt="'+sentOld.id+'"]').waitFor();
+  await linkedParentPage.locator('#parent-history [data-attempt="'+repaired.id+'"]').waitFor();
+  assert.equal(await linkedParentPage.locator('#summary-total').innerText(),'3');
   await linkedParentContext.close();await local.close();
-  console.log('PASS browser: old history and active attempts stay local after binding; one new completed lesson syncs and appears for a separately logged-in parent');
+  console.log('PASS browser: old attempts stay local until explicit confirmation; linked parent sees the confirmed old result, the automatically sent new result, and the repaired missing result');
   console.log('PASS browser: accessible student and parent forms at 320/390 px, password visibility, Enter, separate credentials/rate-limit/offline errors');
   assert.deepEqual(errors,[]);await context.close();console.log('PASS browser: API not cached; 320/390 px no overflow; no page errors');
  }finally{await browser?.close();await server.close()}
