@@ -42,7 +42,20 @@ async function main(){
   let page=await context.newPage();const errors=[];context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));page.on('pageerror',e=>errors.push(e.message));
   const ready=async p=>p.waitForFunction(()=>typeof state!=='undefined'&&!!state&&!busy&&document.querySelector('[data-action="sync-login"], [data-action="sync-logout"]')).catch(async e=>{console.error('READY:',await p.locator('body').innerText(),errors);throw e});
   await page.goto(server.url);await ready(page);
-  async function login(p,u){await p.locator('#sync-email').fill(u.email);await p.locator('#sync-password').fill(u.password);await p.locator('[data-action="sync-login"]').click();await p.locator('[data-action="sync-logout"]').waitFor()}
+  async function login(p,u,{duringReconnect=false}={}){
+   const email=p.locator('#sync-email'),password=p.locator('#sync-password');
+   await email.fill(u.email);await password.fill(u.password);
+   if(duringReconnect){
+    await p.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await p.waitForTimeout(250);
+    assert.ok(await email.inputValue()===u.email&&await password.inputValue()===u.password,'Synchronization status must preserve the login fields');
+   }
+   const reply=p.waitForResponse(r=>r.url().endsWith('/auth/v1/token?grant_type=password'),{timeout:20000}).catch(()=>null);
+   await p.locator('[data-action="sync-login"]').click();
+   const response=await reply;
+   assert.ok(response?.ok(),`Password sign-in failed: HTTP ${response?.status()??'no response'}`);
+   await p.locator('[data-action="sync-logout"]').waitFor();
+  }
   await login(page,owner);console.log('STEP login');
   const device=await page.evaluate(()=>HSKSync.installationId());
   assert.deepEqual(await admin('/rest/v1/devices?id=eq.'+device),[]);
@@ -107,7 +120,7 @@ async function main(){
   assert.ok(await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('hsk-auth-v1:'));return JSON.parse(localStorage.getItem(k)).session.expires_at>Date.now()/1000}));
   await context.setOffline(true);await page.evaluate(async()=>{await act('next');selection=0;await act('check')});const beforeSwitch=await queue(page);assert.ok(beforeSwitch.length);
   await page.evaluate(()=>navigate('home'));await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor();
-  await context.setOffline(false);await login(page,other);await page.waitForTimeout(1300);assert.deepEqual(await queue(page),beforeSwitch);assert.match(await page.locator('#sync-panel').innerText(),/владельц/);
+  await context.setOffline(false);await login(page,other,{duringReconnect:true});await page.waitForTimeout(1300);assert.deepEqual(await queue(page),beforeSwitch);assert.match(await page.locator('#sync-panel').innerText(),/владельц/);
   await page.locator('[data-action="sync-logout"]').click();await page.locator('[data-action="sync-login"]').waitFor();await login(page,owner);await drained(page);
   await tab.close();console.log('PASS browser: expired access token, two tabs, logout/account switch retains original owner queue');
   // Invalid refresh token requires login, not deleting operations.

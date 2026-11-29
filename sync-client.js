@@ -101,7 +101,22 @@ const HSKSync=(()=>{
   importState=await HSKImport.setStatus(db,data.id,{status:'completed',verified_at:new Date().toISOString(),verified:data.manifest.items.map(i=>i.operation_id)});
  }
  const card=()=>`<section class="card" id="sync-panel">${body()}</section>`;
- function paint(){const node=document.querySelector('#sync-panel');if(node)node.innerHTML=body();const status=document.querySelector('#sync-status');if(status)status.textContent=config?message:'Сохранено на устройстве'}
+ function paint(){
+  const node=document.querySelector('#sync-panel');
+  if(node){
+   const login=node.querySelector('[data-action="sync-login"]');
+   if(config&&login&&!saved().session){
+    // Network and other tabs can change the status while the learner is typing.
+    node.querySelector('[role="status"]').textContent=message;
+    login.disabled=working;
+    const retry=node.querySelector('[data-action="sync-retry"]');
+    retry.disabled=working;
+    retry.textContent=importState&&importState.status!=='completed'?'Продолжить перенос':'Повторить синхронизацию';
+   }else node.innerHTML=body();
+  }
+  const status=document.querySelector('#sync-status');
+  if(status)status.textContent=config?message:'Сохранено на устройстве';
+ }
  async function connect(){
   if((await HSKStorage.metadata(db,'control'))?.binding)throw Error('Профиль уже подключён.');
   const current=await HSKStorage.read(db),expected=HSKStorage.snapshot(current);

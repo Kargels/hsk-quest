@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "t04-e7b59e02d807bb47f3bc",
+  "version": "t04-ed71d36dc56a0b163e61",
   "scope": "/hsk-quest/",
   "lessons": [
     "L01",
@@ -9,7 +9,7 @@
     "L04",
     "L05"
   ],
-  "bytes": 883278,
+  "bytes": 883834,
   "resources": [
     {
       "url": "analytics-view.js",
@@ -450,8 +450,8 @@
     },
     {
       "url": "sync-client.js",
-      "bytes": 20842,
-      "sha256": "e32006d6c73242487ef8fa0225b6532aa4e861ea2477a2f7509739046b810839"
+      "bytes": 21398,
+      "sha256": "a8567ee07d9dca73d390459dd278b32159913d3d5b01807edfe58bda8a1e3350"
     },
     {
       "url": "sync-config.js",
@@ -481,7 +481,7 @@
     {
       "url": "offline-version.js",
       "bytes": 75,
-      "sha256": "1e76e32fe6c5de82dc320e8bcffc7935452709e74977e5b9ab09d21925506432"
+      "sha256": "798b1660f7cba92962a414d18c13539a8720994d39dd49b8adc137e2d381547b"
     }
   ]
 }
